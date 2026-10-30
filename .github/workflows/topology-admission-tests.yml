@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'config/service-identities.json'
+      - 'config/generated/topology-windmill-inventory.json'
       - 'scripts/topology-admission.py'
       - 'scripts/topology-live-preflight.py'
       - 'scripts/topology-rollback.py'
@@ -16,6 +17,7 @@ on:
     branches: [main]
     paths:
       - 'config/service-identities.json'
+      - 'config/generated/topology-windmill-inventory.json'
       - 'scripts/topology-admission.py'
       - 'scripts/topology-live-preflight.py'
       - 'scripts/topology-rollback.py'
