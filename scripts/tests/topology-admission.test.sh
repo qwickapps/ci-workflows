@@ -26,7 +26,10 @@ expected_memories = {
     "qwickapps-memories-dev": ("srv-captain--qwickapps-memories-dev", "oci-main"),
     "qwickapps-memories-uat": ("srv-captain--qwickapps-memories-uat", "oci-main"),
 }
-for hostname, (expected_app, expected_host) in expected_memories.items():
+expected_secrets = {
+    "qwickapps-secrets-build": ("srv-captain--qwickapps-secrets-dev", "oci-main"),
+}
+for hostname, (expected_app, expected_host) in {**expected_memories, **expected_secrets}.items():
     matches = [item for item in services if item["hostname"] == hostname]
     assert len(matches) == 1, f"expected exactly one registry identity for {hostname}, got {len(matches)}"
     assert matches[0]["app"] == expected_app
