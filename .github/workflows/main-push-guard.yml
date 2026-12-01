@@ -263,17 +263,61 @@ jobs:
           {"auths":{"${{ env.REGISTRY }}":{"auth":"$AUTH"}}}
           EOF
 
-      - name: Build and push Docker image
-        # Build with plain docker (no buildx container needed — avoids "unexpected
-        # EOF" when Colima can't reliably start BuildKit containers). Push via
-        # docker push so the client passes $DOCKER_CONFIG auth to the daemon.
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+        with:
+          name: builder-${{ github.run_id }}
+          cleanup: true
+
+      - name: Build and push multi-platform Docker image
+        env:
+          DOCKERFILE_PATH: ${{ inputs.dockerfile_path }}
+          IMAGE_REF: ${{ steps.meta.outputs.image_ref }}
         run: |
           set -euo pipefail
-          IMAGE_REF="${{ steps.meta.outputs.image_ref }}"
-          docker build \
+          docker --config "$DOCKER_CONFIG" buildx build \
+            --platform "linux/amd64,linux/arm64" \
+            --push \
+            --provenance=false \
             --label "org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}" \
             --label "org.opencontainers.image.revision=${{ github.sha }}" \
             -t "$IMAGE_REF" \
-            -f "${{ inputs.dockerfile_path }}" \
+            -f "$DOCKERFILE_PATH" \
             .
-          docker push "$IMAGE_REF"
+
+      - name: Verify published image platforms
+        env:
+          IMAGE_REF: ${{ steps.meta.outputs.image_ref }}
+        run: |
+          set -euo pipefail
+          INSPECT_JSON="$(docker --config "$DOCKER_CONFIG" buildx imagetools inspect --format '{{json .}}' "$IMAGE_REF")"
+          ACTUAL_PLATFORMS="$(
+            printf '%s' "$INSPECT_JSON" | jq -r '
+              (.manifest.manifests // [])
+              | map(select(
+                  .platform != null
+                  and .platform.os != "unknown"
+                  and .platform.architecture != "unknown"
+                ))
+              | map("\(.platform.os)/\(.platform.architecture)")
+              | unique
+              | sort
+              | .[]
+            '
+          )"
+
+          for required in linux/amd64 linux/arm64; do
+            if ! printf '%s\n' "$ACTUAL_PLATFORMS" | grep -qxF "$required"; then
+              echo "::error::${IMAGE_REF} is missing required platform ${required}"
+              echo "::error::Published platforms: $(printf '%s' "$ACTUAL_PLATFORMS" | tr '\n' ' ')"
+              exit 1
+            fi
+          done
+          echo "Verified ${IMAGE_REF} contains linux/amd64 and linux/arm64"
+
+      - name: Tear down buildx builder
+        if: always()
+        run: docker buildx rm "builder-${{ github.run_id }}" || true
