@@ -15,6 +15,9 @@ name: Main Push Guard Tests
 #   bash scripts/tests/main-push-guard-outputs.test.sh
 #     - on.workflow_call.outputs.image_ref/image_tag exist and are
 #       wired to jobs.build-push.outputs.image_ref/image_tag
+#   bash scripts/tests/main-push-guard-multi-platform.test.sh
+#     - build-push uses QEMU + Buildx for linux/amd64 and linux/arm64
+#       and fails closed unless the pushed manifest contains both
 
 on:
   pull_request:
@@ -22,11 +25,13 @@ on:
       - '.github/workflows/main-push-guard.yml'
       - '.github/workflows/main-push-guard-tests.yml'
       - 'scripts/tests/main-push-guard-outputs.test.sh'
+      - 'scripts/tests/main-push-guard-multi-platform.test.sh'
   push:
     branches: [main, dev]
     paths:
       - '.github/workflows/main-push-guard.yml'
       - 'scripts/tests/main-push-guard-outputs.test.sh'
+      - 'scripts/tests/main-push-guard-multi-platform.test.sh'
 
 permissions:
   contents: read
@@ -54,3 +59,6 @@ jobs:
 
       - name: Run main-push-guard.yml output contract test
         run: bash scripts/tests/main-push-guard-outputs.test.sh
+
+      - name: Run main-push-guard.yml multi-platform contract test
+        run: bash scripts/tests/main-push-guard-multi-platform.test.sh
