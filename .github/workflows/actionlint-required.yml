@@ -1,0 +1,27 @@
+name: Actionlint Required
+
+# Unconditional PR check for this repo's own workflow files: every
+# pull_request to main/dev runs actionlint over .github/workflows/*.yml
+# (no path filter, no no-op). Card: t_d4a07bad / t_f9db362f.
+
+on:
+  pull_request:
+    branches: [main, dev]
+
+permissions:
+  contents: read
+
+jobs:
+  actionlint:
+    name: Validate workflow files (actionlint)
+    runs-on: [interserver-x64, julie]
+    # Repo is public; never run fork PR code on the self-hosted runner.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run actionlint on all workflow files
+        run: |
+          export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+          actionlint .github/workflows/*.yml
