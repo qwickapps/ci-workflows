@@ -1,0 +1,36 @@
+name: Merge Gate Tests
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/merge-gate.yml'
+      - '.github/workflows/merge-gate-audit.yml'
+      - '.github/workflows/merge-gate-tests.yml'
+      - 'scripts/tests/merge-gate-status.test.sh'
+      - 'scripts/tests/merge-gate-audit.test.sh'
+  push:
+    branches: [main, dev]
+    paths:
+      - '.github/workflows/merge-gate.yml'
+      - '.github/workflows/merge-gate-audit.yml'
+      - '.github/workflows/merge-gate-tests.yml'
+      - 'scripts/tests/merge-gate-status.test.sh'
+      - 'scripts/tests/merge-gate-audit.test.sh'
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    name: Merge gate status and audit tests
+    runs-on: macmini-fast
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run merge gate status tests
+        run: bash scripts/tests/merge-gate-status.test.sh
+      - name: Run merge gate audit tests
+        run: bash scripts/tests/merge-gate-audit.test.sh
