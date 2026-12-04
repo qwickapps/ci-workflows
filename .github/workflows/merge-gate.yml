@@ -101,25 +101,32 @@ jobs:
 
           # ---- G1: CI green at H (every other check-run/status) --------
           add_line "### G1 — CI green"
-          OTHER_RUNS=$(gh api "repos/${REPO}/commits/${HEAD_SHA}/check-runs" --paginate |
-            jq -cs '[.[].check_runs[] | select(.name != "merge-gate status")]')
-          OTHER_STATUSES=$(gh api "repos/${REPO}/commits/${HEAD_SHA}/status" --paginate |
-            jq -cs '[.[].statuses[] | select(.context != "merge-gate")]')
-          RUN_COUNT=$(echo "$OTHER_RUNS" | jq 'length')
-          PENDING=$(echo "$OTHER_RUNS" | jq '[.[] | select(.status != "completed")] | length')
-          FAILING=$(echo "$OTHER_RUNS" | jq '[.[] | select(.status == "completed" and (.conclusion | IN("success","skipped","neutral") | not))] | length')
-          STATUS_PENDING=$(echo "$OTHER_STATUSES" | jq '[.[] | select(.state == "pending")] | length')
-          STATUS_FAILING=$(echo "$OTHER_STATUSES" | jq '[.[] | select(.state != "success" and .state != "pending")] | length')
+          for ((attempt=1; attempt<=13; attempt++)); do
+            OTHER_RUNS=$(gh api "repos/${REPO}/commits/${HEAD_SHA}/check-runs" --paginate |
+              jq -cs '[.[].check_runs[] | select(.name | test("(^| / )merge-gate status$") | not)]')
+            OTHER_STATUSES=$(gh api "repos/${REPO}/commits/${HEAD_SHA}/status" --paginate |
+              jq -cs '[.[].statuses[] | select(.context != "merge-gate")]')
+            RUN_COUNT=$(echo "$OTHER_RUNS" | jq 'length')
+            PENDING=$(echo "$OTHER_RUNS" | jq '[.[] | select(.status != "completed")] | length')
+            FAILING=$(echo "$OTHER_RUNS" | jq '[.[] | select(.status == "completed" and (.conclusion | IN("success","skipped","neutral") | not))] | length')
+            STATUS_PENDING=$(echo "$OTHER_STATUSES" | jq '[.[] | select(.state == "pending")] | length')
+            STATUS_FAILING=$(echo "$OTHER_STATUSES" | jq '[.[] | select(.state != "success" and .state != "pending")] | length')
+            if [ "$FAILING" -gt 0 ] || [ "$STATUS_FAILING" -gt 0 ] ||
+               { [ "$RUN_COUNT" -gt 0 ] && [ "$PENDING" -eq 0 ] && [ "$STATUS_PENDING" -eq 0 ]; }; then
+              break
+            fi
+            if [ "$attempt" -lt 13 ]; then sleep 15; fi
+          done
 
-          if [ "$RUN_COUNT" -eq 0 ]; then
-            add_line "- no check-runs found at H yet — treated as not-ready, not pass"
-            FAILS+=("G1 CI green: no check-runs at H")
-          elif [ "$PENDING" -gt 0 ] || [ "$STATUS_PENDING" -gt 0 ]; then
-            add_line "- ${PENDING} pending check-run(s), ${STATUS_PENDING} pending status(es)"
-            FAILS+=("G1 CI green: checks or statuses pending")
-          elif [ "$FAILING" -gt 0 ] || [ "$STATUS_FAILING" -gt 0 ]; then
+          if [ "$FAILING" -gt 0 ] || [ "$STATUS_FAILING" -gt 0 ]; then
             add_line "- ${FAILING} failing check-run(s), ${STATUS_FAILING} failing status(es)"
             FAILS+=("G1 CI green: failing checks")
+          elif [ "$RUN_COUNT" -eq 0 ]; then
+            add_line "- timed out waiting for check-runs at H — treated as not-ready, not pass"
+            FAILS+=("G1 CI green: no check-runs at H after polling")
+          elif [ "$PENDING" -gt 0 ] || [ "$STATUS_PENDING" -gt 0 ]; then
+            add_line "- timed out: ${PENDING} pending check-run(s), ${STATUS_PENDING} pending status(es)"
+            FAILS+=("G1 CI green: checks or statuses still pending after polling")
           else
             add_line "- pass: ${RUN_COUNT} check-run(s), all success/skipped/neutral"
           fi
@@ -161,10 +168,13 @@ jobs:
           # ---- G7: blast radius ------------------------------------------
           add_line ""
           add_line "### G7 — Blast radius"
-          LOCKFILE_RE='(^|/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|Cargo\.lock|go\.sum|poetry\.lock|uv\.lock)$'
-          CHANGED_FILES=$(git diff --name-only "${BASE_SHA}...${HEAD_SHA}" 2>/dev/null | grep -vE "$LOCKFILE_RE" || true)
-          NUM_FILES=$(echo "$CHANGED_FILES" | grep -c . || true)
-          NUM_LINES=$(git diff --shortstat "${BASE_SHA}...${HEAD_SHA}" -- . ":(exclude)*lock*" 2>/dev/null | grep -oE '[0-9]+ insertion[s]?|[0-9]+ deletion[s]?' | grep -oE '[0-9]+' | awk '{s+=$1} END {print s+0}')
+          LOCKFILE_EXCLUDES=(':(exclude,glob)**/package-lock.json' ':(exclude,glob)**/yarn.lock'
+            ':(exclude,glob)**/pnpm-lock.yaml' ':(exclude,glob)**/Cargo.lock' ':(exclude,glob)**/go.sum'
+            ':(exclude,glob)**/poetry.lock' ':(exclude,glob)**/uv.lock')
+          CHANGED_FILES=$(git diff --name-only "${BASE_SHA}...${HEAD_SHA}" -- . "${LOCKFILE_EXCLUDES[@]}")
+          NUM_FILES=$(printf '%s\n' "$CHANGED_FILES" | awk 'NF {n++} END {print n+0}')
+          NUM_LINES=$(LC_ALL=C git diff --shortstat "${BASE_SHA}...${HEAD_SHA}" -- . "${LOCKFILE_EXCLUDES[@]}" |
+            awk '{for (i=2; i<=NF; i++) if ($i ~ /^(insertions?|deletions?)(,|\(|$)/) total+=$(i-1)} END {print total+0}')
           HAS_LARGE_LABEL=$(gh pr view "$PR_NUMBER" --repo "$REPO" --json labels --jq '[.labels[].name] | any(. == "large-change")')
           if [ "$NUM_LINES" -gt "$MAX_LINES" ] || [ "$NUM_FILES" -gt "$MAX_FILES" ]; then
             if [ "$HAS_LARGE_LABEL" = "true" ]; then

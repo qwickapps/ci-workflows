@@ -129,7 +129,7 @@ echo ""
 # Exercise the actual Actions shell block with fixture responses, not a copy
 # of its predicates. No GitHub writes or runner secrets are needed.
 scratch=$(mktemp -d)
-trap 'rm -f "$scratch/step.sh" "$scratch/result" "$scratch/report"; rmdir "$scratch"' EXIT
+trap 'rm -f "$scratch/step.sh" "$scratch/result" "$scratch/report" "$scratch/polled"; rmdir "$scratch"' EXIT
 repo_root=$(cd "$(dirname "$0")/../.." && pwd)
 awk '/^        run: \|$/ { step=1; next } step { print substr($0, 11) }' \
   "$repo_root/.github/workflows/merge-gate.yml" > "$scratch/step.sh"
@@ -137,15 +137,16 @@ run_step() (
   gh() {
     case "$*" in
       *'/check-runs'*)
-        printf '%s\n' '{"check_runs":[{"name":"first","status":"completed","conclusion":"success"}]}'
+        printf '%s\n' '{"check_runs":[{"name":"first","status":"completed","conclusion":"success"},{"name":"status / merge-gate status","status":"in_progress","conclusion":null}]}'
         if [ "$fixture" = paginated ]; then
           printf '%s\n' '{"check_runs":[{"name":"second","status":"completed","conclusion":"failure"}]}'
         fi ;;
       *'/status '*)
-        if [ "$fixture" = pending ]; then
+        if [ "$fixture" = pending ] || { [ "$fixture" = transitions ] && [ ! -e "$fixture_dir/polled" ]; }; then
           printf '%s\n' '{"statuses":[{"context":"external-ci","state":"pending"}]}'
+          : > "$fixture_dir/polled"
         else
-          printf '%s\n' '{"statuses":[]}'
+          printf '%s\n' '{"statuses":[{"context":"external-ci","state":"success"}]}'
         fi ;;
       'pr view '*body*) printf '%s\n' 'Kanban: t_deadbeef' ;;
       'pr view '*labels*) printf '%s\n' false ;;
@@ -156,13 +157,18 @@ run_step() (
     esac
   }
   git() {
-    case "$*" in *--shortstat*) printf '%s\n' '1 file changed, 1 insertion(+)';; *) :;; esac
+    case "$*" in
+      *--shortstat*) if [ "$fixture" != lockfile ]; then printf '%s\n' '1 file changed, 1 insertion(+)'; fi ;;
+      *--name-only*) : ;;
+    esac
   }
   gitleaks() { return 0; }
+  sleep() { :; }
+  rm -f "$scratch/polled" "$scratch/report" "$scratch/result"
   fixture=$1
   fixture_dir=$scratch
   export fixture fixture_dir
-  export -f gh git gitleaks
+  export -f gh git gitleaks sleep
   REPO=local/fixture PR_NUMBER=1 HEAD_SHA=abcdef123456 BASE_SHA=123456abcdef \
     RUN_URL=https://example.invalid/run MAX_LINES=800 MAX_FILES=30 TMPDIR="$scratch" \
     /bin/bash "$scratch/step.sh"
@@ -173,7 +179,7 @@ if run_step paginated && grep -Fq 'state=failure' "$scratch/result" && grep -Fq 
 else
   bad 'G1 aggregates paginated check-runs including a failure on page two'
 fi
-if run_step pending && grep -Fq 'state=failure' "$scratch/result" && grep -Fq '1 pending status(es)' "$scratch/report"; then
+if run_step pending && grep -Fq 'state=failure' "$scratch/result" && grep -Fq 'timed out: 0 pending check-run(s), 1 pending status(es)' "$scratch/report"; then
   ok 'G1 is not ready while an external commit status is pending'
 else
   bad 'G1 is not ready while an external commit status is pending'
@@ -182,6 +188,17 @@ if run_step green && grep -Fq 'state=success' "$scratch/result" && IFS= read -r 
   ok 'report starts with the upsert marker and publishes status under native Bash/sed'
 else
   bad 'report starts with the upsert marker and publishes status under native Bash/sed'
+fi
+
+if run_step transitions && grep -Fq 'state=success' "$scratch/result" && [ -e "$scratch/polled" ]; then
+  ok 'G1 observes pending-to-success on the same head'
+else
+  bad 'G1 observes pending-to-success on the same head'
+fi
+if run_step lockfile && grep -Fq 'state=success' "$scratch/result" && grep -Fq '0 lines / 0 files' "$scratch/report"; then
+  ok 'G7 counts a lockfile-only diff as zero'
+else
+  bad 'G7 counts a lockfile-only diff as zero'
 fi
 
 echo "merge-gate-status.test.sh: ${PASS} passed, ${FAIL} failed"
