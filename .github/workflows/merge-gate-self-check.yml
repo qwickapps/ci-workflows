@@ -15,8 +15,17 @@ on:
 jobs:
   status:
     if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      statuses: write
+      pull-requests: write
+      checks: read
     uses: ./.github/workflows/merge-gate.yml
 
   audit:
     if: github.event_name == 'push'
+    permissions:
+      contents: read
+      statuses: read
+      issues: write
     uses: ./.github/workflows/merge-gate-audit.yml

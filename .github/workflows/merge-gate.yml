@@ -89,6 +89,9 @@ jobs:
         run: |
           set -euo pipefail
 
+          scratch=$(mktemp -d)
+          trap 'rm -f "$scratch/report.md" "$scratch/gitleaks.log"; rmdir "$scratch"' EXIT
+
           FAILS=()
           WARNS=()
           REPORT=""
@@ -98,21 +101,22 @@ jobs:
 
           # ---- G1: CI green at H (every other check-run/status) --------
           add_line "### G1 — CI green"
-          CHECKS_JSON=$(gh api "repos/${REPO}/commits/${HEAD_SHA}/check-runs" --paginate 2>/dev/null || echo '{"check_runs":[]}')
-          STATUSES_JSON=$(gh api "repos/${REPO}/commits/${HEAD_SHA}/status" 2>/dev/null || echo '{"statuses":[]}')
-
-          OTHER_RUNS=$(echo "$CHECKS_JSON" | jq '[.check_runs[] | select(.name != "merge-gate status")]')
+          OTHER_RUNS=$(gh api "repos/${REPO}/commits/${HEAD_SHA}/check-runs" --paginate |
+            jq -cs '[.[].check_runs[] | select(.name != "merge-gate status")]')
+          OTHER_STATUSES=$(gh api "repos/${REPO}/commits/${HEAD_SHA}/status" --paginate |
+            jq -cs '[.[].statuses[] | select(.context != "merge-gate")]')
           RUN_COUNT=$(echo "$OTHER_RUNS" | jq 'length')
           PENDING=$(echo "$OTHER_RUNS" | jq '[.[] | select(.status != "completed")] | length')
-          FAILING=$(echo "$OTHER_RUNS" | jq '[.[] | select(.conclusion != null and (.conclusion | IN("success","skipped","neutral")) | not)] | length')
-          STATUS_FAILING=$(echo "$STATUSES_JSON" | jq '[.statuses[]? | select(.context != "merge-gate") | select(.state != "success" and .state != "pending")] | length' 2>/dev/null || echo 0)
+          FAILING=$(echo "$OTHER_RUNS" | jq '[.[] | select(.status == "completed" and (.conclusion | IN("success","skipped","neutral") | not))] | length')
+          STATUS_PENDING=$(echo "$OTHER_STATUSES" | jq '[.[] | select(.state == "pending")] | length')
+          STATUS_FAILING=$(echo "$OTHER_STATUSES" | jq '[.[] | select(.state != "success" and .state != "pending")] | length')
 
           if [ "$RUN_COUNT" -eq 0 ]; then
             add_line "- no check-runs found at H yet — treated as not-ready, not pass"
             FAILS+=("G1 CI green: no check-runs at H")
-          elif [ "$PENDING" -gt 0 ]; then
-            add_line "- ${PENDING} check-run(s) still pending"
-            FAILS+=("G1 CI green: ${PENDING} pending")
+          elif [ "$PENDING" -gt 0 ] || [ "$STATUS_PENDING" -gt 0 ]; then
+            add_line "- ${PENDING} pending check-run(s), ${STATUS_PENDING} pending status(es)"
+            FAILS+=("G1 CI green: checks or statuses pending")
           elif [ "$FAILING" -gt 0 ] || [ "$STATUS_FAILING" -gt 0 ]; then
             add_line "- ${FAILING} failing check-run(s), ${STATUS_FAILING} failing status(es)"
             FAILS+=("G1 CI green: failing checks")
@@ -132,7 +136,7 @@ jobs:
           add_line ""
           add_line "### G5 — Secret scan"
           if command -v gitleaks >/dev/null 2>&1 && [ -n "${BASE_SHA:-}" ]; then
-            if gitleaks detect --log-opts="${BASE_SHA}..${HEAD_SHA}" --no-banner --exit-code 1 >/tmp/gitleaks.log 2>&1; then
+            if gitleaks detect --log-opts="${BASE_SHA}..${HEAD_SHA}" --no-banner --exit-code 1 >"$scratch/gitleaks.log" 2>&1; then
               add_line "- pass: gitleaks found nothing in base...head"
             else
               add_line "- gitleaks reported findings (see run log)"
@@ -216,7 +220,9 @@ jobs:
             DESC="merge-gate: all evaluated gates pass"
           fi
 
+          MARKER="<!-- merge-gate-report -->"
           {
+            printf '%s\n' "$MARKER"
             echo "## merge-gate status report — \`${HEAD_SHA:0:12}\`"
             echo ""
             echo "Overall: **${STATE}** — ${DESC}"
@@ -227,16 +233,14 @@ jobs:
             echo "This status is advisory on GitHub Free — see design section 4.*"
             echo ""
             echo "*Posted by [merge-gate](${RUN_URL}) at $(date -u '+%Y-%m-%d %H:%M:%S UTC')*"
-          } > /tmp/merge-gate-comment.md
+          } > "$scratch/report.md"
 
           # Upsert the PR comment (find-and-edit the marker, else create).
-          MARKER="<!-- merge-gate-report -->"
-          sed -i "1i ${MARKER}" /tmp/merge-gate-comment.md
-          EXISTING_ID=$(gh api "repos/${REPO}/issues/${PR_NUMBER}/comments" --paginate --jq ".[] | select(.body | startswith(\"${MARKER}\")) | .id" | head -1)
+          EXISTING_ID=$(gh api "repos/${REPO}/issues/${PR_NUMBER}/comments" --paginate --jq ".[] | select(.body | startswith(\"${MARKER}\")) | .id" | sed -n '1p')
           if [ -n "$EXISTING_ID" ]; then
-            gh api -X PATCH "repos/${REPO}/issues/comments/${EXISTING_ID}" -f body="$(cat /tmp/merge-gate-comment.md)" >/dev/null
+            gh api -X PATCH "repos/${REPO}/issues/comments/${EXISTING_ID}" -f body="$(cat "$scratch/report.md")" >/dev/null
           else
-            gh api -X POST "repos/${REPO}/issues/${PR_NUMBER}/comments" -f body="$(cat /tmp/merge-gate-comment.md)" >/dev/null
+            gh api -X POST "repos/${REPO}/issues/${PR_NUMBER}/comments" -f body="$(cat "$scratch/report.md")" >/dev/null
           fi
 
           gh api -X POST "repos/${REPO}/statuses/${HEAD_SHA}" \

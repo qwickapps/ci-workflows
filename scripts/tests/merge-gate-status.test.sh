@@ -126,5 +126,63 @@ Closes #123')" = "true" ] && ok "T6 Closes #N recognized" || bad "T6 Closes #N r
   && ok "T12 migration with label+rollback passes" || bad "T12 migration with label+rollback passes"
 
 echo ""
+# Exercise the actual Actions shell block with fixture responses, not a copy
+# of its predicates. No GitHub writes or runner secrets are needed.
+scratch=$(mktemp -d)
+trap 'rm -f "$scratch/step.sh" "$scratch/result" "$scratch/report"; rmdir "$scratch"' EXIT
+repo_root=$(cd "$(dirname "$0")/../.." && pwd)
+awk '/^        run: \|$/ { step=1; next } step { print substr($0, 11) }' \
+  "$repo_root/.github/workflows/merge-gate.yml" > "$scratch/step.sh"
+run_step() (
+  gh() {
+    case "$*" in
+      *'/check-runs'*)
+        printf '%s\n' '{"check_runs":[{"name":"first","status":"completed","conclusion":"success"}]}'
+        if [ "$fixture" = paginated ]; then
+          printf '%s\n' '{"check_runs":[{"name":"second","status":"completed","conclusion":"failure"}]}'
+        fi ;;
+      *'/status '*)
+        if [ "$fixture" = pending ]; then
+          printf '%s\n' '{"statuses":[{"context":"external-ci","state":"pending"}]}'
+        else
+          printf '%s\n' '{"statuses":[]}'
+        fi ;;
+      'pr view '*body*) printf '%s\n' 'Kanban: t_deadbeef' ;;
+      'pr view '*labels*) printf '%s\n' false ;;
+      'api -X POST '*'/issues/1/comments'*) printf '%s\n' "${6#body=}" > "$fixture_dir/report" ;;
+      'api -X POST '*'/statuses/'*) printf '%s\n' "$*" > "$fixture_dir/result" ;;
+      *'/issues/1/comments'*) : ;;
+      *) printf 'Unexpected gh invocation: %s\n' "$*" >&2; return 2 ;;
+    esac
+  }
+  git() {
+    case "$*" in *--shortstat*) printf '%s\n' '1 file changed, 1 insertion(+)';; *) :;; esac
+  }
+  gitleaks() { return 0; }
+  fixture=$1
+  fixture_dir=$scratch
+  export fixture fixture_dir
+  export -f gh git gitleaks
+  REPO=local/fixture PR_NUMBER=1 HEAD_SHA=abcdef123456 BASE_SHA=123456abcdef \
+    RUN_URL=https://example.invalid/run MAX_LINES=800 MAX_FILES=30 TMPDIR="$scratch" \
+    /bin/bash "$scratch/step.sh"
+)
+
+if run_step paginated && grep -Fq 'state=failure' "$scratch/result" && grep -Fq '1 failing check-run(s)' "$scratch/report"; then
+  ok 'G1 aggregates paginated check-runs including a failure on page two'
+else
+  bad 'G1 aggregates paginated check-runs including a failure on page two'
+fi
+if run_step pending && grep -Fq 'state=failure' "$scratch/result" && grep -Fq '1 pending status(es)' "$scratch/report"; then
+  ok 'G1 is not ready while an external commit status is pending'
+else
+  bad 'G1 is not ready while an external commit status is pending'
+fi
+if run_step green && grep -Fq 'state=success' "$scratch/result" && IFS= read -r first < "$scratch/report" && [ "$first" = '<!-- merge-gate-report -->' ]; then
+  ok 'report starts with the upsert marker and publishes status under native Bash/sed'
+else
+  bad 'report starts with the upsert marker and publishes status under native Bash/sed'
+fi
+
 echo "merge-gate-status.test.sh: ${PASS} passed, ${FAIL} failed"
 [ "$FAIL" -eq 0 ]

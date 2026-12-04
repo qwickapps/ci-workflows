@@ -146,6 +146,11 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
 jobs:
   status:
+    permissions:
+      contents: read
+      statuses: write
+      pull-requests: write
+      checks: read
     uses: qwickapps/ci-workflows/.github/workflows/merge-gate.yml@main
 ```
 
@@ -157,6 +162,10 @@ on:
     branches: [main]
 jobs:
   audit:
+    permissions:
+      contents: read
+      statuses: read
+      issues: write
     uses: qwickapps/ci-workflows/.github/workflows/merge-gate-audit.yml@main
 ```
 
