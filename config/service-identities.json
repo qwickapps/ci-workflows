@@ -41,6 +41,19 @@
       "images": ["ghcr.io/qwickapps/img-secrets"]
     },
     {
+      "canonical_hostname": "qwickapps-secrets-build",
+      "workload_owner": "secrets-platform",
+      "repo": "qwickapps/secrets",
+      "platform": "caprover",
+      "app": "srv-captain--qwickapps-secrets-dev",
+      "required_host": "oci-main",
+      "role": "backend",
+      "load_balancer": false,
+      "state": {"mode": "ephemeral"},
+      "images": ["ghcr.io/qwickapps/img-secrets"],
+      "notes": "The build-stage Tailscale identity maps to the shared dev CapRover slot."
+    },
+    {
       "canonical_hostname": "qwickapps-secrets-uat",
       "workload_owner": "secrets-platform",
       "repo": "qwickapps/secrets",

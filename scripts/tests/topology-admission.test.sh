@@ -7,6 +7,7 @@ expect_pass() { local label="$1"; shift; if "$@" >/dev/null 2>&1; then echo "PAS
 expect_deny() { local label="$1"; shift; if "$@" >/dev/null 2>&1; then echo "FAIL expected deny: $label"; fail=$((fail+1)); else echo "PASS denied $label"; pass=$((pass+1)); fi; }
 # Exact replay: stale issue requests a second MCP LB on oci-main. Must stop pre-mutation.
 expect_deny "mcp wrong host" "${ADMIT[@]}" --host oci-main --platform caprover --app qwickapps-mcp-lb --hostname qwickapps-mcp --image-ref ghcr.io/qwickapps/qwickway:latest --production --source-sha 0123456789012345678901234567890123456789 --source-merged true
+expect_deny "unknown identity" "${ADMIT[@]}" --host oci-main --platform caprover --app srv-captain--qwickapps-unknown --hostname qwickapps-unknown --image-ref ghcr.io/qwickapps/img-unknown:latest --source-sha 0123456789012345678901234567890123456789 --source-merged true
 expect_deny "duplicate canonical claimant" "${ADMIT[@]}" --host oci-gateway --platform caprover --app qwickapps-mcp-lb --hostname qwickapps-mcp --image-ref ghcr.io/qwickapps/qwickway:latest --production --source-sha 0123456789012345678901234567890123456789 --source-merged true
 expect_deny "unmerged source" "${ADMIT[@]}" --host oci-gateway --platform caprover --app srv-captain--qwickapps-mcp --hostname qwickapps-mcp --image-ref ghcr.io/qwickapps/qwickway:latest --production --source-sha 0123456789012345678901234567890123456789 --source-merged false
 expect_deny "direct untraceable deploy" "${ADMIT[@]}" --host oci-gateway --platform caprover --app srv-captain--qwickapps-mcp --hostname qwickapps-mcp --image-ref ghcr.io/qwickapps/qwickway:latest --production --source-merged true
@@ -26,7 +27,10 @@ expected_memories = {
     "qwickapps-memories-dev": ("srv-captain--qwickapps-memories-dev", "oci-main"),
     "qwickapps-memories-uat": ("srv-captain--qwickapps-memories-uat", "oci-main"),
 }
-for hostname, (expected_app, expected_host) in expected_memories.items():
+expected_secrets = {
+    "qwickapps-secrets-build": ("srv-captain--qwickapps-secrets-dev", "oci-main"),
+}
+for hostname, (expected_app, expected_host) in {**expected_memories, **expected_secrets}.items():
     matches = [item for item in services if item["hostname"] == hostname]
     assert len(matches) == 1, f"expected exactly one registry identity for {hostname}, got {len(matches)}"
     assert matches[0]["app"] == expected_app
