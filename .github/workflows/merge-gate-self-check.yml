@@ -16,6 +16,7 @@ jobs:
   status:
     if: github.event_name == 'pull_request'
     permissions:
+      actions: read
       contents: read
       statuses: write
       pull-requests: write

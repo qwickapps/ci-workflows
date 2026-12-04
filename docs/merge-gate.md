@@ -13,14 +13,19 @@ Two reusable workflows:
   gitleaks, G6 linked-to-work, G7 blast radius, G8 protected paths
   (advisory), G9 migration flag), posts a `merge-gate` commit status at the
   PR's exact head SHA, and upserts a PR comment with the full per-gate
-  report.
+  report only while the PR still points to that head. G1 uses Actions
+  workflow IDs to distinguish same-name checks while ignoring superseded
+  results from the same workflow and trigger.
 - `.github/workflows/merge-gate-audit.yml` — called from a consumer repo's
   `on: push: branches: [main]` workflow. For every commit that landed on
   main, checks for audit evidence (a `merge-gate/audit` commit status, or a
   matching line in `.merge-gate/audit.jsonl` at that commit) and opens a P0
   Kanban card (`hermes kanban create`, idempotent by commit SHA; falls back
   to a GitHub issue labeled `P0` if the `hermes` CLI isn't on PATH) when
-  neither is found.
+  neither is found. Ordinary pushes use the complete Git before/after
+  range even when the event commit list is truncated. A ref deletion has
+  no new commits; ref creation warns and audits only the event commits and
+  new tip because there is no previous tip to subtract.
 
 Both jobs run on the `[self-hosted, macmini, macmini-fast]` pool regardless
 of which repo calls them (same convention as `validation-evidence-gate.yml`)
@@ -84,6 +89,7 @@ on:
 jobs:
   status:
     permissions:
+      actions: read
       contents: read
       statuses: write
       pull-requests: write

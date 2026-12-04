@@ -136,10 +136,18 @@ awk '/^        run: \|$/ { step=1; next } step { print substr($0, 11) }' \
 run_step() (
   gh() {
     case "$*" in
+      *'/actions/runs?'*)
+        printf '%s\n' '{"workflow_runs":[{"id":100,"check_suite_id":10,"workflow_id":8,"event":"pull_request","head_branch":"feature","head_repository":{"id":1}},{"id":200,"check_suite_id":20,"workflow_id":8,"event":"pull_request","head_branch":"feature","head_repository":{"id":1}},{"id":300,"check_suite_id":30,"workflow_id":9,"event":"pull_request","head_branch":"feature","head_repository":{"id":1}}]}' ;;
       *'/check-runs'*)
         printf '%s\n' '{"check_runs":[{"name":"first","status":"completed","conclusion":"success"},{"name":"status / merge-gate status","status":"in_progress","conclusion":null}]}'
         if [ "$fixture" = paginated ]; then
           printf '%s\n' '{"check_runs":[{"name":"second","status":"completed","conclusion":"failure"}]}'
+        elif [ "$fixture" = superseded ] || [ "$fixture" = independent ]; then
+          printf '%s\n' '{"check_runs":[{"id":21,"name":"build","app":{"slug":"github-actions","id":1},"check_suite":{"id":20},"status":"completed","conclusion":"success"}]}'
+          printf '%s\n' '{"check_runs":[{"id":11,"name":"build","app":{"slug":"github-actions","id":1},"check_suite":{"id":10},"status":"completed","conclusion":"failure"}]}'
+          if [ "$fixture" = independent ]; then
+            printf '%s\n' '{"check_runs":[{"id":31,"name":"build","app":{"slug":"github-actions","id":1},"check_suite":{"id":30},"status":"completed","conclusion":"failure"}]}'
+          fi
         fi ;;
       *'/status '*)
         if [ "$fixture" = pending ] || { [ "$fixture" = transitions ] && [ ! -e "$fixture_dir/polled" ]; }; then
@@ -150,6 +158,7 @@ run_step() (
         fi ;;
       'pr view '*body*) printf '%s\n' 'Kanban: t_deadbeef' ;;
       'pr view '*labels*) printf '%s\n' false ;;
+      *'/pulls/1 '*) printf '%s\n' "${live_head:-$HEAD_SHA}" ;;
       'api -X POST '*'/issues/1/comments'*) printf '%s\n' "${6#body=}" > "$fixture_dir/report" ;;
       'api -X POST '*'/statuses/'*) printf '%s\n' "$*" > "$fixture_dir/result" ;;
       *'/issues/1/comments'*) : ;;
@@ -167,9 +176,9 @@ run_step() (
   rm -f "$scratch/polled" "$scratch/report" "$scratch/result"
   fixture=$1
   fixture_dir=$scratch
-  export fixture fixture_dir
+  export fixture fixture_dir live_head
   export -f gh git gitleaks sleep
-  REPO=local/fixture PR_NUMBER=1 HEAD_SHA=abcdef123456 BASE_SHA=123456abcdef \
+  REPO=local/fixture PR_NUMBER=1 HEAD_SHA=${event_head:-abcdef123456} BASE_SHA=123456abcdef \
     RUN_URL=https://example.invalid/run MAX_LINES=800 MAX_FILES=30 TMPDIR="$scratch" \
     /bin/bash "$scratch/step.sh"
 )
@@ -199,6 +208,24 @@ if run_step lockfile && grep -Fq 'state=success' "$scratch/result" && grep -Fq '
   ok 'G7 counts a lockfile-only diff as zero'
 else
   bad 'G7 counts a lockfile-only diff as zero'
+fi
+
+if run_step superseded && grep -Fq 'state=success' "$scratch/result"; then
+  ok 'G1 replaces an earlier failure from the same workflow on the same head'
+else
+  bad 'G1 replaces an earlier failure from the same workflow on the same head'
+fi
+if run_step independent && grep -Fq '1 failing check-run(s)' "$scratch/report"; then
+  ok 'G1 retains a same-name failure from an independent workflow'
+else
+  bad 'G1 retains a same-name failure from an independent workflow'
+fi
+if run_step green && grep -Fq 'abcdef123456' "$scratch/report" &&
+   live_head=abcdef123456 event_head=aaaaaaaaaaaa run_step green &&
+   [ ! -e "$scratch/report" ] && grep -Fq '/statuses/aaaaaaaaaaaa' "$scratch/result"; then
+  ok 'older run finishing after current head publishes only its SHA status'
+else
+  bad 'older run finishing after current head publishes only its SHA status'
 fi
 
 echo "merge-gate-status.test.sh: ${PASS} passed, ${FAIL} failed"

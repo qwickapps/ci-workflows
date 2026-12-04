@@ -51,6 +51,7 @@ on:
         default: 40
 
 permissions:
+  actions: read
   contents: read
   statuses: write
   pull-requests: write
@@ -59,6 +60,9 @@ permissions:
 jobs:
   merge-gate-status:
     name: merge-gate status
+    concurrency:
+      group: s2-merge-gate-report-pr-${{ github.event.pull_request.number || github.run_id }}
+      cancel-in-progress: false
     # Reusable: runs in the CALLER's repo context but on the org's shared
     # runner pool, same convention as validation-evidence-gate.yml --
     # choco runners are repo-scoped (aos, ci-workflows) and never serve
@@ -90,7 +94,7 @@ jobs:
           set -euo pipefail
 
           scratch=$(mktemp -d)
-          trap 'rm -f "$scratch/report.md" "$scratch/gitleaks.log"; rmdir "$scratch"' EXIT
+          trap 'rm -f "$scratch/report.md" "$scratch/gitleaks.log" "$scratch/action-runs.json"; rmdir "$scratch"' EXIT
 
           FAILS=()
           WARNS=()
@@ -102,8 +106,23 @@ jobs:
           # ---- G1: CI green at H (every other check-run/status) --------
           add_line "### G1 — CI green"
           for ((attempt=1; attempt<=13; attempt++)); do
-            OTHER_RUNS=$(gh api "repos/${REPO}/commits/${HEAD_SHA}/check-runs" --paginate |
-              jq -cs '[.[].check_runs[] | select(.name | test("(^| / )merge-gate status$") | not)]')
+            CHECK_PAGES=$(gh api "repos/${REPO}/commits/${HEAD_SHA}/check-runs" --paginate)
+            # A check name alone is not an identity: distinct workflow files
+            # can publish the same job name. Join Actions suites to their
+            # workflow and trigger, retaining unmatched suites independently.
+            gh api "repos/${REPO}/actions/runs?head_sha=${HEAD_SHA}&per_page=100" --paginate > "$scratch/action-runs.json"
+            OTHER_RUNS=$(printf '%s\n' "$CHECK_PAGES" | jq -cs --slurpfile pages "$scratch/action-runs.json" '
+              ([$pages[].workflow_runs[]] | map(select(.check_suite_id and .workflow_id) |
+                {key: (.check_suite_id | tostring), value: .}) | from_entries) as $by_suite |
+              [.[].check_runs[] | select(.name | test("(^| / )merge-gate status$") | not) |
+                . as $check |
+                (if .app.slug == "github-actions" then $by_suite[(.check_suite.id | tostring)] else null end) as $run |
+                { check: $check, order: ($run.id // 0),
+                  key: (if $run then
+                    [$check.app.id, $run.workflow_id, $run.event, $run.head_repository.id, $run.head_branch, $check.name]
+                  else [$check.app.id, $check.check_suite.id, $check.name] end) }] |
+              group_by(.key) | map((max_by(.order).order) as $latest |
+                .[] | select(.order == $latest) | .check)')
             OTHER_STATUSES=$(gh api "repos/${REPO}/commits/${HEAD_SHA}/status" --paginate |
               jq -cs '[.[].statuses[] | select(.context != "merge-gate")]')
             RUN_COUNT=$(echo "$OTHER_RUNS" | jq 'length')
@@ -247,7 +266,13 @@ jobs:
 
           # Upsert the PR comment (find-and-edit the marker, else create).
           EXISTING_ID=$(gh api "repos/${REPO}/issues/${PR_NUMBER}/comments" --paginate --jq ".[] | select(.body | startswith(\"${MARKER}\")) | .id" | sed -n '1p')
-          if [ -n "$EXISTING_ID" ]; then
+          LIVE_HEAD=$(gh api "repos/${REPO}/pulls/${PR_NUMBER}" --jq '.head.sha')
+          if [ -z "$LIVE_HEAD" ]; then
+            echo '::error::Cannot verify the live PR head; refusing to update the report'
+            exit 1
+          elif [ "$LIVE_HEAD" != "$HEAD_SHA" ]; then
+            echo '::notice::PR head has changed; leaving the shared report untouched'
+          elif [ -n "$EXISTING_ID" ]; then
             gh api -X PATCH "repos/${REPO}/issues/comments/${EXISTING_ID}" -f body="$(cat "$scratch/report.md")" >/dev/null
           else
             gh api -X POST "repos/${REPO}/issues/${PR_NUMBER}/comments" -f body="$(cat "$scratch/report.md")" >/dev/null

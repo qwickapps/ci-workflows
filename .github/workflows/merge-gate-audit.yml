@@ -61,15 +61,29 @@ jobs:
         run: |
           set -euo pipefail
 
-          # github.event.commits is capped at 20 by GitHub for push events;
-          # fall back to a direct git log between before/after when the push
-          # carried more commits than that (force-push or a big batch land).
-          SHAS=$(echo "$COMMITS_JSON" | jq -r '.[].id' 2>/dev/null || true)
-          if [ -z "$SHAS" ] && [ -n "${BEFORE_SHA:-}" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]; then
-            SHAS=$(git rev-list "${BEFORE_SHA}..${AFTER_SHA}" 2>/dev/null || true)
-          fi
-          if [ -z "$SHAS" ]; then
-            SHAS="$AFTER_SHA"
+          ZERO_SHA=0000000000000000000000000000000000000000
+          if [[ ! "$BEFORE_SHA" =~ ^[0-9a-f]{40}$ || ! "$AFTER_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo '::error::Audit requires valid push before/after SHAs'
+            exit 1
+          elif [ "$AFTER_SHA" = "$ZERO_SHA" ]; then
+            SHAS='' # Ref deletion; nothing landed.
+          elif [ "$BEFORE_SHA" = "$ZERO_SHA" ]; then
+            # No old tip on ref creation. Do not audit all inherited history.
+            echo '::warning::New ref has no before SHA; audit is limited to event commits and the new tip'
+            SHAS=$(printf '%s\n' "$COMMITS_JSON" | jq -r --arg tip "$AFTER_SHA" '[.[]?.id, $tip] | unique[]')
+          else
+            # Nonempty event payloads can still be truncated. For force-pushes
+            # the old tip may not be in the checkout; fetch it explicitly.
+            if ! git cat-file -e "${BEFORE_SHA}^{commit}"; then
+              if ! git fetch --no-tags origin "$BEFORE_SHA"; then
+                echo '::error::Cannot retrieve the old push tip; refusing a partial audit'
+                exit 1
+              fi
+            fi
+            if ! SHAS=$(git rev-list "${BEFORE_SHA}..${AFTER_SHA}"); then
+              echo '::error::Cannot enumerate the complete push range; refusing a partial audit'
+              exit 1
+            fi
           fi
 
           UNAUDITED=0
