@@ -196,12 +196,21 @@ run_step() (
           metadata) printf '%s\0' migrations/0001.sql ;;
           ordinary_workflow) printf '%s\0' .github/workflows/ordinary-ci.yml ;;
           migration_rename) printf '%s\0' migrations/001.sql archived.txt ;;
+          filename_only|added_delete) printf '%s\0' docs/how-to-delete.md ;;
         esac ;;
       *--name-only*)
         case "$fixture" in
           metadata) printf '%s\n' migrations/0001.sql ;;
           ordinary_workflow) printf '%s\n' .github/workflows/ordinary-ci.yml ;;
           migration_rename) printf '%s\n' archived.txt ;;
+          filename_only|added_delete) printf '%s\n' docs/how-to-delete.md ;;
+        esac ;;
+      *)
+        case "$fixture" in
+          diff_error) return 128 ;;
+          filename_only|added_delete)
+            printf '%s\n' 'diff --git a/docs/how-to-delete.md b/docs/how-to-delete.md' '--- /dev/null' '+++ b/docs/how-to-delete.md' '@@ -0,0 +1 @@'
+            if [ "$fixture" = added_delete ]; then printf '%s\n' '+DELETE FROM accounts;'; else printf '%s\n' '+Routine prose.'; fi ;;
         esac ;;
     esac
   }
@@ -345,6 +354,19 @@ if run_step human_marker && [ -e "$scratch/report" ] && [ ! -e "$scratch/comment
   ok 'report creates a bot comment when only human and other-app markers exist'
 else
   bad 'report creates a bot comment when only human and other-app markers exist'
+fi
+
+if rc=0 && { error_log=$(run_step diff_error 2>&1) || rc=$?; } && [ "$rc" -ne 0 ] &&
+   grep -Fq 'state=pending' "$scratch/result" && [[ $error_log == *'::error::Merge-gate evaluation did not complete'* ]]; then
+  ok 'G9 leaves the status pending if patch generation fails'
+else
+  bad 'G9 leaves the status pending if patch generation fails'
+fi
+if run_step filename_only && grep -Fq 'state=success' "$scratch/result" &&
+   run_step added_delete && grep -Fq 'state=failure' "$scratch/result"; then
+  ok 'G9 scans added hunk lines but not patch filenames'
+else
+  bad 'G9 scans added hunk lines but not patch filenames'
 fi
 
 echo "merge-gate-status.test.sh: ${PASS} passed, ${FAIL} failed"

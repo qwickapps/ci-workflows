@@ -114,7 +114,7 @@ jobs:
               echo '::error::Merge-gate evaluation did not complete; no successful result was published by this run' >&2
             fi
             if [ -n "$scratch" ]; then
-              rm -f "$scratch/report.md" "$scratch/gitleaks.log" "$scratch/action-runs.json" "$scratch/changed-paths"
+              rm -f "$scratch/report.md" "$scratch/gitleaks.log" "$scratch/action-runs.json" "$scratch/changed-paths" "$scratch/changes.patch"
               rmdir "$scratch"
             fi
           }
@@ -274,7 +274,15 @@ jobs:
               break
             fi
           done < "$scratch/changed-paths"
-          DESTRUCTIVE_DIFF=$(git diff "${BASE_SHA}...${HEAD_SHA}" 2>/dev/null | grep -iE '^\+.*\b(DROP|TRUNCATE|DELETE)\b' || true)
+          git diff --no-ext-diff --no-textconv --no-color --no-prefix \
+            --output-indicator-new=+ --output-indicator-old=- --output-indicator-context=' ' \
+            "${BASE_SHA}...${HEAD_SHA}" > "$scratch/changes.patch"
+          DESTRUCTIVE_DIFF=$(LC_ALL=C awk '
+            /^diff --git / { in_hunk = 0; next }
+            /^@@ / { in_hunk = 1; next }
+            in_hunk && /^\+/ && toupper(substr($0, 2)) ~ /(^|[^[:alnum:]_])(DROP|TRUNCATE|DELETE)([^[:alnum:]_]|$)/ { found = 1 }
+            END { if (found) print "true" }
+          ' "$scratch/changes.patch")
           if [ "$MIGRATION_TOUCHED" = true ] || [ -n "$DESTRUCTIVE_DIFF" ]; then
             HAS_MIGRATION_LABEL=$(gh pr view "$PR_NUMBER" --repo "$REPO" --json labels --jq '[.labels[].name] | any(. == "migration")')
             HAS_ROLLBACK=$(echo "$PR_BODY" | grep -qiE '^Rollback:' && echo true || echo false)
