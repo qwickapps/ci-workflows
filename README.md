@@ -147,6 +147,7 @@ on:
 jobs:
   status:
     permissions:
+      actions: read
       contents: read
       statuses: write
       pull-requests: write

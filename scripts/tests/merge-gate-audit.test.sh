@@ -52,13 +52,14 @@ is_audited() {
 echo ""
 # Exercise the actual audit step using real Git history, with API writes stubbed.
 scratch=$(mktemp -d)
-trap 'rm -f "$scratch/step.sh" "$scratch/output" "$scratch/seen"; rmdir "$scratch"' EXIT
+trap 'rm -f "$scratch/step.sh" "$scratch/output" "$scratch/seen" "$scratch/event.json"; rmdir "$scratch"' EXIT
 repo_root=$(cd "$(dirname "$0")/../.." && pwd)
 awk '/^        run: \|$/ { step=1; next } step { print substr($0, 11) }' \
   "$repo_root/.github/workflows/merge-gate-audit.yml" > "$scratch/step.sh"
 # Build three commits in an isolated object store without touching the repo.
 db=$(mktemp -d "$scratch/objects.XXXXXX")
 audit_range() (
+  mode=$1
   export GIT_DIR="$db" GITHUB_OUTPUT="$scratch/output" seen="$scratch/seen"
   git init -q --bare
   export GIT_AUTHOR_NAME=Fixture GIT_AUTHOR_EMAIL=fixture@example.invalid
@@ -77,16 +78,28 @@ audit_range() (
   }
   hermes() { return 2; }
   export -f gh hermes
+  if [ "$mode" = creation ]; then
+    before=0000000000000000000000000000000000000000
+    jq -n --arg sha "$omitted" '{commits:[range(2048) | {id:$sha,message:("x" * 800)}]}' > "$scratch/event.json"
+  else
+    printf '{"commits":[{"id":"%s"}]}\n' "$after" > "$scratch/event.json"
+  fi
+  : > "$seen"
   REPO=local/fixture RUN_URL=https://example.invalid/run BEFORE_SHA=$before AFTER_SHA=$after \
-    COMMITS_JSON="[{\"id\":\"$after\"}]" /bin/bash "$scratch/step.sh" &&
+    GITHUB_EVENT_PATH="$scratch/event.json" /bin/bash "$scratch/step.sh" &&
     grep -Fq "/commits/$omitted/status" "$seen" &&
     grep -Fq "/commits/$after/status" "$seen" &&
     [ "$(wc -l < "$seen" | tr -d ' ')" -eq 2 ]
 )
-if audit_range; then
+if audit_range ordinary; then
   ok 'audit evaluates commits omitted from a nonempty push payload'
 else
   bad 'audit evaluates commits omitted from a nonempty push payload'
+fi
+if audit_range creation && ! grep -q 'toJson(github.event.commits)' "$repo_root/.github/workflows/merge-gate-audit.yml"; then
+  ok 'ref creation reads large event data from disk, deduplicates, and adds the tip without a bulk env value'
+else
+  bad 'ref creation reads large event data from disk, deduplicates, and adds the tip without a bulk env value'
 fi
 rm -rf "$db"
 echo "merge-gate-audit.test.sh: ${PASS} passed, ${FAIL} failed"

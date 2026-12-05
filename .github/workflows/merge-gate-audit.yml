@@ -55,7 +55,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          COMMITS_JSON: ${{ toJson(github.event.commits) }}
+
           BEFORE_SHA: ${{ github.event.before }}
           AFTER_SHA: ${{ github.event.after }}
         run: |
@@ -70,7 +70,7 @@ jobs:
           elif [ "$BEFORE_SHA" = "$ZERO_SHA" ]; then
             # No old tip on ref creation. Do not audit all inherited history.
             echo '::warning::New ref has no before SHA; audit is limited to event commits and the new tip'
-            SHAS=$(printf '%s\n' "$COMMITS_JSON" | jq -r --arg tip "$AFTER_SHA" '[.[]?.id, $tip] | unique[]')
+            SHAS=$(jq -r --arg tip "$AFTER_SHA" '[.commits[]?.id, $tip] | unique[]' "$GITHUB_EVENT_PATH")
           else
             # Nonempty event payloads can still be truncated. For force-pushes
             # the old tip may not be in the checkout; fetch it explicitly.
