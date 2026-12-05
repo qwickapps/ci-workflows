@@ -143,7 +143,7 @@ design step S1 ships, the audit job will flag every merge, by design.
 name: merge-gate
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, edited, labeled, unlabeled]
 jobs:
   status:
     permissions:

@@ -156,8 +156,9 @@ run_step() (
         else
           printf '%s\n' '{"statuses":[{"context":"external-ci","state":"success"}]}'
         fi ;;
-      'pr view '*body*) printf '%s\n' 'Kanban: t_deadbeef' ;;
-      'pr view '*labels*) printf '%s\n' false ;;
+      'pr view '*body*) printf '%s\n' 'Kanban: t_deadbeef'; if [ "${rollback:-false}" = true ]; then printf '%s\n' 'Rollback: revert'; fi ;;
+      'pr view '*labels*large-change*) printf '%s\n' "${large_label:-false}" ;;
+      'pr view '*labels*migration*) printf '%s\n' "${migration_label:-false}" ;;
       *'/pulls/1 '*) printf '%s\n' "${live_head:-$HEAD_SHA}" ;;
       'api -X POST '*'/issues/1/comments'*) printf '%s\n' "${6#body=}" > "$fixture_dir/report" ;;
       'api -X POST '*'/statuses/'*) printf '%s\n' "$*" > "$fixture_dir/result" ;;
@@ -167,8 +168,8 @@ run_step() (
   }
   git() {
     case "$*" in
-      *--shortstat*) if [ "$fixture" != lockfile ]; then printf '%s\n' '1 file changed, 1 insertion(+)'; fi ;;
-      *--name-only*) : ;;
+      *--shortstat*) case "$fixture" in metadata) printf '%s\n' '1 file changed, 801 insertions(+)' ;; lockfile) : ;; *) printf '%s\n' '1 file changed, 1 insertion(+)' ;; esac ;;
+      *--name-only*) if [ "$fixture" = metadata ]; then printf '%s\n' migrations/0001.sql; fi ;;
     esac
   }
   gitleaks() { return 0; }
@@ -176,7 +177,7 @@ run_step() (
   rm -f "$scratch/polled" "$scratch/report" "$scratch/result"
   fixture=$1
   fixture_dir=$scratch
-  export fixture fixture_dir live_head
+  export fixture fixture_dir live_head rollback large_label migration_label
   export -f gh git gitleaks sleep
   REPO=local/fixture PR_NUMBER=1 HEAD_SHA=${event_head:-abcdef123456} BASE_SHA=123456abcdef \
     RUN_URL=https://example.invalid/run MAX_LINES=800 MAX_FILES=30 TMPDIR="$scratch" \
@@ -226,6 +227,30 @@ if run_step green && grep -Fq 'abcdef123456' "$scratch/report" &&
   ok 'older run finishing after current head publishes only its SHA status'
 else
   bad 'older run finishing after current head publishes only its SHA status'
+fi
+
+caller_handles_metadata() {
+  local caller action
+  for caller in .github/workflows/merge-gate-self-check.yml README.md docs/merge-gate.md; do
+    for action in edited labeled unlabeled; do
+      grep -Eq "types: \\[.*[ [,]${action}([] ,])" "$repo_root/$caller" || return 1
+    done
+  done
+}
+check 'self-check and caller examples trigger on metadata edits and label additions/removals' caller_handles_metadata
+
+same_head_metadata() {
+  local state=$1
+  shift
+  "$@" && grep -F '/statuses/abcdef123456' "$scratch/result" | grep -Fq "state=$state"
+}
+if rollback=false large_label=true migration_label=true same_head_metadata failure run_step metadata &&
+   rollback=true large_label=true migration_label=true same_head_metadata success run_step metadata &&
+   rollback=true large_label=true migration_label=false same_head_metadata failure run_step metadata &&
+   rollback=true large_label=false migration_label=true same_head_metadata failure run_step metadata; then
+  ok 'same head reflects rollback edits and removal of either relevant label'
+else
+  bad 'same head reflects rollback edits and removal of either relevant label'
 fi
 
 echo "merge-gate-status.test.sh: ${PASS} passed, ${FAIL} failed"

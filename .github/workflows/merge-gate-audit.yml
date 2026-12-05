@@ -5,13 +5,11 @@ name: Merge Gate Post-Merge Audit (Reusable)
 #
 # Triggered by the caller's `on: push: branches: [main]`. For every commit
 # that landed on main in this push, checks whether it carries evidence that
-# it went through the merge-gate tool (design S1):
-#   (a) a commit status `merge-gate/audit` = success at that SHA, or
-#   (b) a line in `.merge-gate/audit.jsonl` (at that commit) whose
-#       `merge_sha` matches.
+# it went through the merge-gate tool (design S1): a successful commit
+# status `merge-gate/audit` at that SHA.
 #
-# Neither source exists yet anywhere in the org, because design step S1
-# (the merge-gate CLI that would write them) has not been built as of this
+# This evidence does not exist yet anywhere in the org, because design step S1
+# (the merge-gate CLI that would write it) has not been built as of this
 # workflow landing (2026-11-27) and S3 (the guard rule that forces every
 # merge through it) needs its own recorded SDLC exception and has not
 # landed either. Concretely: THIS JOB WILL FLAG EVERY MERGE as a bypass
@@ -92,23 +90,8 @@ jobs:
           while IFS= read -r SHA; do
             [ -z "$SHA" ] && continue
 
-            AUDITED=false
-
-            # (a) commit status evidence
             STATUS_STATE=$(gh api "repos/${REPO}/commits/${SHA}/status" --jq '[.statuses[]? | select(.context == "merge-gate/audit")][0].state // ""' 2>/dev/null || echo "")
-            if [ "$STATUS_STATE" = "success" ]; then
-              AUDITED=true
-            fi
-
-            # (b) in-repo audit log evidence at that commit
-            if [ "$AUDITED" = "false" ]; then
-              # Read to EOF so a match cannot cause git show to die on SIGPIPE.
-              if git show "${SHA}:.merge-gate/audit.jsonl" 2>/dev/null | grep -F "\"merge_sha\":\"${SHA}\"" >/dev/null; then
-                AUDITED=true
-              fi
-            fi
-
-            if [ "$AUDITED" = "false" ]; then
+            if [ "$STATUS_STATE" != "success" ]; then
               UNAUDITED=$((UNAUDITED + 1))
               AUTHOR=$(git log -1 --format='%an <%ae>' "$SHA" 2>/dev/null || echo "unknown")
               SUBJECT=$(git log -1 --format='%s' "$SHA" 2>/dev/null || echo "")
@@ -119,9 +102,7 @@ jobs:
           Subject: ${SUBJECT}
           Run: ${RUN_URL}
 
-          No merge-gate audit evidence found for this commit on main (no
-          \`merge-gate/audit\` commit status, no matching line in
-          .merge-gate/audit.jsonl at this SHA).
+          No successful \`merge-gate/audit\` commit status found at this SHA.
 
           Expected while design step S1 (the merge-gate CLI that writes
           this evidence) is unbuilt and S3 (the guard rule routing every

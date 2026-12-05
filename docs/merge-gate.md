@@ -15,14 +15,14 @@ Two reusable workflows:
   PR's exact head SHA, and upserts a PR comment with the full per-gate
   report only while the PR still points to that head. G1 uses Actions
   workflow IDs to distinguish same-name checks while ignoring superseded
-  results from the same workflow and trigger.
+  results from the same workflow and trigger. Body edits and label changes
+  refresh the result even when the PR head SHA stays the same.
 - `.github/workflows/merge-gate-audit.yml` — called from a consumer repo's
   `on: push: branches: [main]` workflow. For every commit that landed on
-  main, checks for audit evidence (a `merge-gate/audit` commit status, or a
-  matching line in `.merge-gate/audit.jsonl` at that commit) and opens a P0
+  main, checks for a successful `merge-gate/audit` commit status and opens a P0
   Kanban card (`hermes kanban create`, idempotent by commit SHA; falls back
   to a GitHub issue labeled `P0` if the `hermes` CLI isn't on PATH) when
-  neither is found. Ordinary pushes use the complete Git before/after
+  no successful audit status is found. Ordinary pushes use the complete Git before/after
   range even when the event commit list is truncated. A ref deletion has
   no new commits; ref creation warns and audits only the event commits and
   new tip because there is no previous tip to subtract.
@@ -36,7 +36,7 @@ lands on macmini's own Kanban board, not the calling repo's.
 ## Known, deliberate gap: this will flag every merge right now
 
 Design step **S1** (the `merge-gate` CLI that runs G1-G9 and writes the
-`merge-gate/audit` status / `.merge-gate/audit.jsonl` line on a gated merge)
+`merge-gate/audit` status on a gated merge)
 has not been built as of this PR. Step **S3** (the guard rule that forces
 every merge through S1) has not landed either, and explicitly needs its own
 recorded SDLC exception (owner: @raaj, 2026-11-27 directive; Prime approves
@@ -85,7 +85,7 @@ a G8 protected path in the design's own terms.
 name: merge-gate
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, edited, labeled, unlabeled]
 jobs:
   status:
     permissions:
@@ -114,7 +114,6 @@ jobs:
 ## Tests
 
 `scripts/tests/merge-gate-status.test.sh` and
-`scripts/tests/merge-gate-audit.test.sh` exercise the pure decision logic
-(blast radius, protected paths, migration flag, link-to-work, audit-evidence
-matching) outside of GitHub Actions. They mirror the workflow's embedded
-bash — update both together.
+`scripts/tests/merge-gate-audit.test.sh` run without GitHub credentials.
+They exercise the actual shell steps with local fixtures, including same-head
+metadata updates, push-range enumeration, and audit delivery failures.

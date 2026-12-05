@@ -5,6 +5,9 @@ on:
     paths:
       - '.github/workflows/merge-gate.yml'
       - '.github/workflows/merge-gate-audit.yml'
+      - '.github/workflows/merge-gate-self-check.yml'
+      - 'README.md'
+      - 'docs/merge-gate.md'
       - '.github/workflows/merge-gate-tests.yml'
       - 'scripts/tests/merge-gate-status.test.sh'
       - 'scripts/tests/merge-gate-audit.test.sh'
@@ -13,6 +16,9 @@ on:
     paths:
       - '.github/workflows/merge-gate.yml'
       - '.github/workflows/merge-gate-audit.yml'
+      - '.github/workflows/merge-gate-self-check.yml'
+      - 'README.md'
+      - 'docs/merge-gate.md'
       - '.github/workflows/merge-gate-tests.yml'
       - 'scripts/tests/merge-gate-status.test.sh'
       - 'scripts/tests/merge-gate-audit.test.sh'
