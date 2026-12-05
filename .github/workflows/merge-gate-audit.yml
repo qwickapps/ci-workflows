@@ -87,6 +87,7 @@ jobs:
           fi
 
           UNAUDITED=0
+          UNRECORDED=0
 
           while IFS= read -r SHA; do
             [ -z "$SHA" ] && continue
@@ -101,7 +102,8 @@ jobs:
 
             # (b) in-repo audit log evidence at that commit
             if [ "$AUDITED" = "false" ]; then
-              if git show "${SHA}:.merge-gate/audit.jsonl" 2>/dev/null | grep -qF "\"merge_sha\":\"${SHA}\""; then
+              # Read to EOF so a match cannot cause git show to die on SIGPIPE.
+              if git show "${SHA}:.merge-gate/audit.jsonl" 2>/dev/null | grep -F "\"merge_sha\":\"${SHA}\"" >/dev/null; then
                 AUDITED=true
               fi
             fi
@@ -146,21 +148,23 @@ jobs:
 
               if [ "$CARD_OK" = "false" ]; then
                 gh label create "P0" --color "b60205" --description "Merge bypassed merge-gate" --repo "$REPO" --force 2>/dev/null || true
-                EXISTING=$(gh issue list --repo "$REPO" --label "P0" --state open --search "${SHA:0:12} in:title" --json number --jq 'length' 2>/dev/null || echo 0)
-                if [ "$EXISTING" = "0" ]; then
+                if EXISTING=$(gh issue list --repo "$REPO" --label "P0" --state open --search "${SHA:0:12} in:title" --json number --jq 'length' 2>/dev/null) && [[ "$EXISTING" =~ ^[1-9][0-9]*$ ]]; then
+                  CARD_OK=true
+                else
                   if gh issue create --repo "$REPO" --title "$TITLE" --label "P0" --body "$BODY" >/dev/null 2>&1; then
                     CARD_OK=true
                   fi
-                else
-                  CARD_OK=true
                 fi
               fi
 
               if [ "$CARD_OK" = "false" ]; then
+                UNRECORDED=$((UNRECORDED + 1))
                 echo "::error::merge-gate-audit: BOTH the hermes-CLI card and the GitHub issue fallback failed for ${SHA} on ${REPO} — this bypass went unflagged. Check runner's hermes CLI and the job's issues:write permission."
               fi
             fi
           done <<< "$SHAS"
 
           echo "unaudited=${UNAUDITED}" >> "$GITHUB_OUTPUT"
-          echo "::notice::merge-gate-audit: ${UNAUDITED} unaudited commit(s) flagged"
+          echo "unrecorded=${UNRECORDED}" >> "$GITHUB_OUTPUT"
+          echo "::notice::merge-gate-audit: $((UNAUDITED - UNRECORDED)) of ${UNAUDITED} unaudited commit(s) flagged; ${UNRECORDED} unrecorded"
+          if [ "$UNRECORDED" -ne 0 ]; then exit 1; fi

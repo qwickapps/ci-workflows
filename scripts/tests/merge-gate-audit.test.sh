@@ -68,16 +68,29 @@ audit_range() (
   before=$(git commit-tree "$tree" -m base)
   omitted=$(git commit-tree "$tree" -p "$before" -m omitted)
   after=$(git commit-tree "$tree" -p "$omitted" -m included)
+  if [ "$mode" = jsonl ]; then
+    # Stub only the blob read: a commit cannot contain its own hash in a real fixture.
+    before=0000000000000000000000000000000000000000
+  fi
   gh() {
     if [[ "$2" == repos/local/fixture/commits/*/status ]]; then
       printf '%s\n' "$2" >> "$seen"
-      printf '%s\n' success
+      case "$mode" in jsonl|delivery) printf '%s\n' failure ;; *) printf '%s\n' success ;; esac
     else
       return 2
     fi
   }
   hermes() { return 2; }
-  export -f gh hermes
+  git() {
+    if [ "$mode" = jsonl ] && [ "$*" = "show $after:.merge-gate/audit.jsonl" ]; then
+      printf '{"merge_sha":"%s"}\n' "$after"
+      awk 'BEGIN {for (i=0;i<50000;i++) print "{\"merge_sha\":\"different\"}"}'
+    else
+      command git "$@"
+    fi
+  }
+  export mode after
+  export -f gh hermes git
   if [ "$mode" = creation ]; then
     before=0000000000000000000000000000000000000000
     jq -n --arg sha "$omitted" '{commits:[range(2048) | {id:$sha,message:("x" * 800)}]}' > "$scratch/event.json"
@@ -85,6 +98,19 @@ audit_range() (
     printf '{"commits":[{"id":"%s"}]}\n' "$after" > "$scratch/event.json"
   fi
   : > "$seen"
+  : > "$GITHUB_OUTPUT"
+  if [ "$mode" = delivery ] || [ "$mode" = jsonl ]; then
+    rc=0
+    REPO=local/fixture RUN_URL=https://example.invalid/run BEFORE_SHA=$before AFTER_SHA=$after \
+      GITHUB_EVENT_PATH="$scratch/event.json" /bin/bash "$scratch/step.sh" || rc=$?
+    if [ "$mode" = delivery ]; then
+      [ "$rc" -eq 1 ] && [ "$(wc -l < "$seen" | tr -d ' ')" -eq 2 ] &&
+        grep -qx 'unrecorded=2' "$GITHUB_OUTPUT"
+    else
+      [ "$rc" -eq 0 ] && grep -qx 'unaudited=0' "$GITHUB_OUTPUT"
+    fi
+    return $?
+  fi
   REPO=local/fixture RUN_URL=https://example.invalid/run BEFORE_SHA=$before AFTER_SHA=$after \
     GITHUB_EVENT_PATH="$scratch/event.json" /bin/bash "$scratch/step.sh" &&
     grep -Fq "/commits/$omitted/status" "$seen" &&
@@ -100,6 +126,16 @@ if audit_range creation && ! grep -q 'toJson(github.event.commits)' "$repo_root/
   ok 'ref creation reads large event data from disk, deduplicates, and adds the tip without a bulk env value'
 else
   bad 'ref creation reads large event data from disk, deduplicates, and adds the tip without a bulk env value'
+fi
+if audit_range jsonl; then
+  ok 'audit accepts matching JSONL evidence followed by more than a pipe buffer'
+else
+  bad 'audit accepts matching JSONL evidence followed by more than a pipe buffer'
+fi
+if audit_range delivery; then
+  ok 'audit checks the remaining commits then fails if both destinations failed'
+else
+  bad 'audit checks the remaining commits then fails if both destinations failed'
 fi
 rm -rf "$db"
 echo "merge-gate-audit.test.sh: ${PASS} passed, ${FAIL} failed"
