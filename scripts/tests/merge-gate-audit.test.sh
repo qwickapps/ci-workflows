@@ -37,7 +37,24 @@ audit_range() (
   gh() {
     if [[ "$2" == repos/local/fixture/commits/*/status ]]; then
       printf '%s\n' "$2" >> "$seen"
-      case "$mode" in jsonl|delivery) printf '%s\n' failure ;; pending) printf '%s\n' pending ;; missing) : ;; *) printf '%s\n' success ;; esac
+      case "$mode" in
+        paginated)
+          for arg in "$@"; do
+            if [ "$arg" = --paginate ]; then
+              printf '%s\n' '{"statuses":[{"context":"another-check","state":"success"}]}'
+              printf '%s\n' '{"statuses":[{"context":"merge-gate/audit","state":"success"}]}'
+              return
+            fi
+          done
+          printf '%s\n' '' ;;
+        api_error) return 1 ;;
+        *)
+          case "$mode" in jsonl|delivery) status=failure ;; pending) status=pending ;; missing) status= ;; *) status=success ;; esac
+          if [ "${3:-}" = --jq ]; then printf '%s\n' "$status"
+          elif [ -z "$status" ]; then printf '%s\n' '{"statuses":[]}'
+          else printf '{"statuses":[{"context":"merge-gate/audit","state":"%s"}]}\n' "$status"
+          fi ;;
+      esac
     else
       return 2
     fi
@@ -61,6 +78,14 @@ audit_range() (
   fi
   : > "$seen"
   : > "$GITHUB_OUTPUT"
+  if [ "$mode" = api_error ]; then
+    rc=0
+    REPO=local/fixture RUN_URL=https://example.invalid/run BEFORE_SHA=$before AFTER_SHA=$after \
+      GITHUB_EVENT_PATH="$scratch/event.json" /bin/bash "$scratch/step.sh" || rc=$?
+    [ "$rc" -eq 1 ] && [ "$(wc -l < "$seen" | tr -d ' ')" -eq 2 ] &&
+      grep -qx 'lookup_errors=2' "$GITHUB_OUTPUT" && grep -qx 'unaudited=0' "$GITHUB_OUTPUT"
+    return $?
+  fi
   if [[ "$mode" =~ ^(delivery|jsonl|pending|missing)$ ]]; then
     rc=0
     REPO=local/fixture RUN_URL=https://example.invalid/run BEFORE_SHA=$before AFTER_SHA=$after \
@@ -109,6 +134,16 @@ if audit_range missing; then
   ok 'missing audit status does not count as evidence'
 else
   bad 'missing audit status does not count as evidence'
+fi
+if audit_range paginated; then
+  ok 'audit finds successful evidence on the second status page'
+else
+  bad 'audit finds successful evidence on the second status page'
+fi
+if audit_range api_error; then
+  ok 'audit reports lookup failures without classifying commits as bypasses'
+else
+  bad 'audit reports lookup failures without classifying commits as bypasses'
 fi
 rm -rf "$db"
 echo "merge-gate-audit.test.sh: ${PASS} passed, ${FAIL} failed"

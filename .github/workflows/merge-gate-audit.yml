@@ -86,11 +86,19 @@ jobs:
 
           UNAUDITED=0
           UNRECORDED=0
+          LOOKUP_ERRORS=0
 
           while IFS= read -r SHA; do
             [ -z "$SHA" ] && continue
 
-            STATUS_STATE=$(gh api "repos/${REPO}/commits/${SHA}/status" --jq '[.statuses[]? | select(.context == "merge-gate/audit")][0].state // ""' 2>/dev/null || echo "")
+            if ! STATUS_STATE=$(gh api "repos/${REPO}/commits/${SHA}/status" --paginate |
+                jq -rse 'if length > 0 and all(.[]; (.statuses | type) == "array") then
+                  [.[].statuses[] | select(.context == "merge-gate/audit")][0].state // "missing"
+                else error("invalid combined status response") end'); then
+              LOOKUP_ERRORS=$((LOOKUP_ERRORS + 1))
+              echo "::error::Cannot verify merge-gate audit evidence for ${SHA} on ${REPO}; not classifying it as a bypass"
+              continue
+            fi
             if [ "$STATUS_STATE" != "success" ]; then
               UNAUDITED=$((UNAUDITED + 1))
               AUTHOR=$(git log -1 --format='%an <%ae>' "$SHA" 2>/dev/null || echo "unknown")
@@ -145,7 +153,10 @@ jobs:
             fi
           done <<< "$SHAS"
 
-          echo "unaudited=${UNAUDITED}" >> "$GITHUB_OUTPUT"
-          echo "unrecorded=${UNRECORDED}" >> "$GITHUB_OUTPUT"
-          echo "::notice::merge-gate-audit: $((UNAUDITED - UNRECORDED)) of ${UNAUDITED} unaudited commit(s) flagged; ${UNRECORDED} unrecorded"
-          if [ "$UNRECORDED" -ne 0 ]; then exit 1; fi
+          {
+            echo "unaudited=${UNAUDITED}"
+            echo "unrecorded=${UNRECORDED}"
+            echo "lookup_errors=${LOOKUP_ERRORS}"
+          } >> "$GITHUB_OUTPUT"
+          echo "::notice::merge-gate-audit: $((UNAUDITED - UNRECORDED)) of ${UNAUDITED} unaudited commit(s) flagged; ${UNRECORDED} unrecorded; ${LOOKUP_ERRORS} lookup error(s)"
+          if [ "$UNRECORDED" -ne 0 ] || [ "$LOOKUP_ERRORS" -ne 0 ]; then exit 1; fi

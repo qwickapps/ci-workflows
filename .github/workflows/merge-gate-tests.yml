@@ -29,7 +29,7 @@ permissions:
 jobs:
   unit:
     name: Merge gate status and audit tests
-    runs-on: macmini-fast
+    runs-on: [self-hosted, macmini, macmini-fast]
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     steps:
       - name: Checkout
