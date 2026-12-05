@@ -295,6 +295,14 @@ jobs:
             echo "*Posted by [merge-gate](${RUN_URL}) at $(date -u '+%Y-%m-%d %H:%M:%S UTC')*"
           } > "$scratch/report.md"
 
+          # Publish the exact-head status before any comment API call can fail.
+          gh api -X POST "repos/${REPO}/statuses/${HEAD_SHA}" \
+            -f state="$STATE" \
+            -f context="merge-gate" \
+            -f description="${DESC:0:140}" \
+            -f target_url="$RUN_URL" >/dev/null
+          echo "::notice::merge-gate status=${STATE} desc=${DESC}"
+
           # Upsert the PR comment (find-and-edit the marker, else create).
           EXISTING_ID=$(gh api "repos/${REPO}/issues/${PR_NUMBER}/comments" --paginate --jq ".[] | select(.body | startswith(\"${MARKER}\")) | .id" | sed -n '1p')
           LIVE_HEAD=$(gh api "repos/${REPO}/pulls/${PR_NUMBER}" --jq '.head.sha')
@@ -308,11 +316,3 @@ jobs:
           else
             gh api -X POST "repos/${REPO}/issues/${PR_NUMBER}/comments" -f body="$(cat "$scratch/report.md")" >/dev/null
           fi
-
-          gh api -X POST "repos/${REPO}/statuses/${HEAD_SHA}" \
-            -f state="$STATE" \
-            -f context="merge-gate" \
-            -f description="${DESC:0:140}" \
-            -f target_url="$RUN_URL" >/dev/null
-
-          echo "::notice::merge-gate status=${STATE} desc=${DESC}"

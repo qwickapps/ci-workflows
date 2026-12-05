@@ -162,7 +162,9 @@ run_step() (
       'pr view '*labels*large-change*) printf '%s\n' "${large_label:-false}" ;;
       'pr view '*labels*migration*) printf '%s\n' "${migration_label:-false}" ;;
       *'/pulls/1 '*) printf '%s\n' "${live_head:-$HEAD_SHA}" ;;
-      'api -X POST '*'/issues/1/comments'*) printf '%s\n' "${6#body=}" > "$fixture_dir/report" ;;
+      'api -X POST '*'/issues/1/comments'*)
+        if [ "${comment_error:-false}" = true ]; then return 1; fi
+        printf '%s\n' "${6#body=}" > "$fixture_dir/report" ;;
       'api -X POST '*'/statuses/'*) printf '%s\n' "$*" > "$fixture_dir/result" ;;
       *'/issues/1/comments'*) : ;;
       *) printf 'Unexpected gh invocation: %s\n' "$*" >&2; return 2 ;;
@@ -190,7 +192,7 @@ run_step() (
   rm -f "$scratch/polled" "$scratch/report" "$scratch/result"
   fixture=$1
   fixture_dir=$scratch
-  export fixture fixture_dir live_head rollback large_label migration_label
+  export fixture fixture_dir live_head rollback large_label migration_label comment_error
   export -f gh git gitleaks sleep
   REPO=local/fixture PR_NUMBER=1 HEAD_SHA=${event_head:-abcdef123456} BASE_SHA=123456abcdef \
     REQUIRED_CHECKS=${required_checks-'["first","external-ci"]'} \
@@ -289,6 +291,14 @@ if rollback=false large_label=true migration_label=true same_head_metadata failu
   ok 'same head reflects rollback edits and removal of either relevant label'
 else
   bad 'same head reflects rollback edits and removal of either relevant label'
+fi
+if rollback=true large_label=true migration_label=true same_head_metadata success run_step metadata &&
+   rc=0 && { rollback=true large_label=true migration_label=false comment_error=true run_step metadata || rc=$?; } &&
+   [ "$rc" -ne 0 ] && [ ! -e "$scratch/report" ] && [ -e "$scratch/result" ] &&
+   grep -Fq '/statuses/abcdef123456 -f state=failure' "$scratch/result"; then
+  ok 'same-head failure status is published even if comment delivery fails'
+else
+  bad 'same-head failure status is published even if comment delivery fails'
 fi
 if run_step migration_rename && grep -Fq 'state=failure' "$scratch/result" &&
    grep -Fq 'migration/destructive diff present, missing' "$scratch/report"; then
