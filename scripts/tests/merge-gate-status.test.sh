@@ -140,7 +140,9 @@ run_step() (
         printf '%s\n' '{"workflow_runs":[{"id":100,"check_suite_id":10,"workflow_id":8,"event":"pull_request","head_branch":"feature","head_repository":{"id":1}},{"id":200,"check_suite_id":20,"workflow_id":8,"event":"pull_request","head_branch":"feature","head_repository":{"id":1}},{"id":300,"check_suite_id":30,"workflow_id":9,"event":"pull_request","head_branch":"feature","head_repository":{"id":1}}]}' ;;
       *'/check-runs'*)
         printf '%s\n' '{"check_runs":[{"name":"first","status":"completed","conclusion":"success"},{"name":"status / merge-gate status","status":"in_progress","conclusion":null}]}'
-        if [ "$fixture" = paginated ]; then
+        if [ "$fixture" = neutral ]; then
+          printf '%s\n' '{"check_runs":[{"name":"required build","status":"completed","conclusion":"neutral"}]}'
+        elif [ "$fixture" = paginated ]; then
           printf '%s\n' '{"check_runs":[{"name":"second","status":"completed","conclusion":"failure"}]}'
         elif [ "$fixture" = superseded ] || [ "$fixture" = independent ]; then
           printf '%s\n' '{"check_runs":[{"id":21,"name":"build","app":{"slug":"github-actions","id":1},"check_suite":{"id":20},"status":"completed","conclusion":"success"}]}'
@@ -173,11 +175,13 @@ run_step() (
         case "$fixture" in
           metadata) printf '%s\0' migrations/0001.sql ;;
           ordinary_workflow) printf '%s\0' .github/workflows/ordinary-ci.yml ;;
+          migration_rename) printf '%s\0' migrations/001.sql archived.txt ;;
         esac ;;
       *--name-only*)
         case "$fixture" in
           metadata) printf '%s\n' migrations/0001.sql ;;
           ordinary_workflow) printf '%s\n' .github/workflows/ordinary-ci.yml ;;
+          migration_rename) printf '%s\n' archived.txt ;;
         esac ;;
     esac
   }
@@ -220,6 +224,12 @@ if required_checks='["first","required build"]' run_step green &&
   ok 'G1 does not pass with a successful check and an absent required check'
 else
   bad 'G1 does not pass with a successful check and an absent required check'
+fi
+if required_checks='["required build"]' run_step neutral &&
+   grep -Fq 'state=failure' "$scratch/result" && grep -Fq '1 failing check-run(s)' "$scratch/report"; then
+  ok 'G1 rejects a neutral required check'
+else
+  bad 'G1 rejects a neutral required check'
 fi
 if required_checks='[]' run_step green && grep -Fq 'state=failure' "$scratch/result" &&
    grep -Fq 'required check coverage unverified' "$scratch/report"; then
@@ -279,6 +289,12 @@ if rollback=false large_label=true migration_label=true same_head_metadata failu
   ok 'same head reflects rollback edits and removal of either relevant label'
 else
   bad 'same head reflects rollback edits and removal of either relevant label'
+fi
+if run_step migration_rename && grep -Fq 'state=failure' "$scratch/result" &&
+   grep -Fq 'migration/destructive diff present, missing' "$scratch/report"; then
+  ok 'G9 flags a migration renamed out of its original directory'
+else
+  bad 'G9 flags a migration renamed out of its original directory'
 fi
 
 echo "merge-gate-status.test.sh: ${PASS} passed, ${FAIL} failed"
