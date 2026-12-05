@@ -215,12 +215,16 @@ run_step() (
     esac
   }
   gitleaks() { return 0; }
+  command() {
+    if [ "$fixture" = no_scanner ] && [ "$*" = '-v gitleaks' ]; then return 1; fi
+    builtin command "$@"
+  }
   sleep() { :; }
   rm -f "$scratch/polled" "$scratch/report" "$scratch/result" "$scratch/comment-target"
   fixture=$1
   fixture_dir=$scratch
   export fixture fixture_dir live_head rollback large_label migration_label comment_error labels_error
-  export -f gh git gitleaks sleep
+  export -f gh git gitleaks command sleep
   REPO=local/fixture PR_NUMBER=1 HEAD_SHA=${event_head:-abcdef123456} BASE_SHA=123456abcdef \
     REQUIRED_CHECKS=${required_checks-'["first","external-ci"]'} \
     RUN_URL=https://example.invalid/run MAX_LINES=800 MAX_FILES=30 TMPDIR="$scratch" \
@@ -367,6 +371,13 @@ if run_step filename_only && grep -Fq 'state=success' "$scratch/result" &&
   ok 'G9 scans added hunk lines but not patch filenames'
 else
   bad 'G9 scans added hunk lines but not patch filenames'
+fi
+
+if run_step no_scanner && grep -Fq 'state=failure' "$scratch/result" &&
+   grep -Fq 'gitleaks unavailable on runner' "$scratch/report"; then
+  ok 'G5 does not pass an otherwise green run without the scanner'
+else
+  bad 'G5 does not pass an otherwise green run without the scanner'
 fi
 
 echo "merge-gate-status.test.sh: ${PASS} passed, ${FAIL} failed"

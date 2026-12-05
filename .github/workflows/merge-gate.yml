@@ -204,9 +204,12 @@ jobs:
               add_line "- gitleaks reported findings (see run log)"
               FAILS+=("G5 secret scan: gitleaks findings")
             fi
+          elif [ -z "${BASE_SHA:-}" ]; then
+            add_line "- cannot scan: missing PR base SHA"
+            FAILS+=("G5 secret scan: missing base SHA")
           else
-            add_line "- skipped: gitleaks unavailable or no base SHA"
-            WARNS+=("G5 secret scan: skipped (gitleaks unavailable)")
+            add_line "- cannot scan: gitleaks unavailable on runner"
+            FAILS+=("G5 secret scan: gitleaks unavailable on runner")
           fi
 
           # ---- G6: linked to work ---------------------------------------
