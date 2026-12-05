@@ -153,6 +153,8 @@ jobs:
       pull-requests: write
       checks: read
     uses: qwickapps/ci-workflows/.github/workflows/merge-gate.yml@main
+    with:
+      required_checks: '["build", "test"]' # Replace with this repo's exact check names.
 ```
 
 ```yaml

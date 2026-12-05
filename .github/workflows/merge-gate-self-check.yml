@@ -22,6 +22,8 @@ jobs:
       pull-requests: write
       checks: read
     uses: ./.github/workflows/merge-gate.yml
+    with:
+      required_checks: '["pr-required"]'
 
   audit:
     if: github.event_name == 'push'

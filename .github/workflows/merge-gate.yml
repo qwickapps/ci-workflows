@@ -13,9 +13,8 @@ name: Merge Gate Status (Reusable)
 # Scope -- only the gates independently machine-checkable from a GitHub
 # Actions context, without the not-yet-built merge-gate CLI (design S1) or
 # a read path into the Kanban DB:
-#   G1  CI green        -- every other check-run/status at H is
-#                           success/skipped/neutral, none pending, list
-#                           non-empty
+#   G1  CI green        -- all caller-listed names present at H, every
+#                           other observed check-run/status green, none pending
 #   G5  Secret scan      -- gitleaks over base...head
 #   G6  Linked to work   -- PR body has `Kanban: t_...` or `Closes #N`
 #   G7  Blast radius     -- changed lines/files vs. 800/40 defaults,
@@ -39,6 +38,11 @@ name: Merge Gate Status (Reusable)
 on:
   workflow_call:
     inputs:
+      required_checks:
+        description: "Nonempty JSON array of exact expected check-run names and/or commit status contexts"
+        required: false
+        type: string
+        default: '[]'
       blast_radius_lines:
         description: "Max changed lines (excluding lockfiles) before G7 requires the large-change label"
         required: false
@@ -90,11 +94,12 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           MAX_LINES: ${{ inputs.blast_radius_lines }}
           MAX_FILES: ${{ inputs.blast_radius_files }}
+          REQUIRED_CHECKS: ${{ inputs.required_checks }}
         run: |
           set -euo pipefail
 
           scratch=$(mktemp -d)
-          trap 'rm -f "$scratch/report.md" "$scratch/gitleaks.log" "$scratch/action-runs.json"; rmdir "$scratch"' EXIT
+          trap 'rm -f "$scratch/report.md" "$scratch/gitleaks.log" "$scratch/action-runs.json" "$scratch/changed-paths"; rmdir "$scratch"' EXIT
 
           FAILS=()
           WARNS=()
@@ -105,6 +110,13 @@ jobs:
 
           # ---- G1: CI green at H (every other check-run/status) --------
           add_line "### G1 — CI green"
+          evaluate_ci() {
+          if ! EXPECTED=$(jq -cse 'select(length == 1) | .[0] |
+              select(type == "array" and length > 0 and all(.[]; type == "string" and test("\\S"))) | unique' <<< "$REQUIRED_CHECKS"); then
+            add_line "- required check coverage unverified: configure required_checks as a nonempty JSON array of names"
+            FAILS+=("G1 CI green: required check names missing or invalid")
+            return 0
+          fi
           for ((attempt=1; attempt<=13; attempt++)); do
             CHECK_PAGES=$(gh api "repos/${REPO}/commits/${HEAD_SHA}/check-runs" --paginate)
             # A check name alone is not an identity: distinct workflow files
@@ -130,8 +142,10 @@ jobs:
             FAILING=$(echo "$OTHER_RUNS" | jq '[.[] | select(.status == "completed" and (.conclusion | IN("success","skipped","neutral") | not))] | length')
             STATUS_PENDING=$(echo "$OTHER_STATUSES" | jq '[.[] | select(.state == "pending")] | length')
             STATUS_FAILING=$(echo "$OTHER_STATUSES" | jq '[.[] | select(.state != "success" and .state != "pending")] | length')
+            MISSING=$(jq -cn --argjson expected "$EXPECTED" --argjson runs "$OTHER_RUNS" --argjson statuses "$OTHER_STATUSES" '
+              $expected - ([$runs[].name] + [$statuses[].context])')
             if [ "$FAILING" -gt 0 ] || [ "$STATUS_FAILING" -gt 0 ] ||
-               { [ "$RUN_COUNT" -gt 0 ] && [ "$PENDING" -eq 0 ] && [ "$STATUS_PENDING" -eq 0 ]; }; then
+               { [ "$MISSING" = '[]' ] && [ "$PENDING" -eq 0 ] && [ "$STATUS_PENDING" -eq 0 ]; }; then
               break
             fi
             if [ "$attempt" -lt 13 ]; then sleep 15; fi
@@ -140,15 +154,17 @@ jobs:
           if [ "$FAILING" -gt 0 ] || [ "$STATUS_FAILING" -gt 0 ]; then
             add_line "- ${FAILING} failing check-run(s), ${STATUS_FAILING} failing status(es)"
             FAILS+=("G1 CI green: failing checks")
-          elif [ "$RUN_COUNT" -eq 0 ]; then
-            add_line "- timed out waiting for check-runs at H — treated as not-ready, not pass"
-            FAILS+=("G1 CI green: no check-runs at H after polling")
+          elif [ "$MISSING" != '[]' ]; then
+            add_line "- timed out waiting for required checks at H: ${MISSING}"
+            FAILS+=("G1 CI green: required checks missing after polling")
           elif [ "$PENDING" -gt 0 ] || [ "$STATUS_PENDING" -gt 0 ]; then
             add_line "- timed out: ${PENDING} pending check-run(s), ${STATUS_PENDING} pending status(es)"
             FAILS+=("G1 CI green: checks or statuses still pending after polling")
           else
-            add_line "- pass: ${RUN_COUNT} check-run(s), all success/skipped/neutral"
+            add_line "- pass: all configured checks present; ${RUN_COUNT} check-run(s) and observed statuses green"
           fi
+          }
+          evaluate_ci
 
           # ---- G2/G3/G4: not evaluated here -----------------------------
           add_line ""
@@ -209,11 +225,19 @@ jobs:
           # ---- G8: protected paths (advisory only — H1 is S3, not built) -
           add_line ""
           add_line "### G8 — Protected paths (advisory; H1 enforcement is S3, not built)"
-          PROTECTED_RE='(^|/)(hermes-plugins/qwick-guard/|aos/guard/|rules\.json$|allow\.json$|environments\.yml$|qwick-secrets-|\.github/workflows/merge-gate|\.github/workflows/deploy-app\.yml|\.github/workflows/promote)'
-          TOUCHED_PROTECTED=$(echo "$CHANGED_FILES" | grep -E "$PROTECTED_RE" || true)
-          if [ -n "$TOUCHED_PROTECTED" ]; then
-            add_line "- touches protected path(s), H1 (two independent APPROVEs) would apply once S3 ships:"
-            while IFS= read -r f; do add_line "  - ${f}"; done <<< "$TOUCHED_PROTECTED"
+          PROTECTED_RE='(^|/)(hermes-plugins/qwick-guard/|aos/guard/|rules\.json$|allow\.json$|environments\.yml$|qwick-secrets-|\.github/workflows/)'
+          git diff --name-only -z --no-renames "${BASE_SHA}...${HEAD_SHA}" > "$scratch/changed-paths"
+          protected=false
+          while IFS= read -r -d '' f; do
+            if [[ $f =~ $PROTECTED_RE ]]; then
+              if [ "$protected" = false ]; then
+                add_line "- touches protected path(s), H1 (two independent APPROVEs) would apply once S3 ships:"
+                protected=true
+              fi
+              add_line "  - $(printf '%q' "$f")"
+            fi
+          done < "$scratch/changed-paths"
+          if [ "$protected" = true ]; then
             WARNS+=("G8 protected paths: touched (H1 not enforced yet — see design S3)")
           else
             add_line "- pass: no protected paths touched"

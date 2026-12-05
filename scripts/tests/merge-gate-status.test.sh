@@ -31,7 +31,7 @@ bad()  { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
 check() { local desc="$1"; shift; if "$@"; then ok "$desc"; else bad "$desc"; fi; }
 
 LOCKFILE_RE='(^|/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|Cargo\.lock|go\.sum|poetry\.lock|uv\.lock)$'
-PROTECTED_RE='(^|/)(hermes-plugins/qwick-guard/|aos/guard/|rules\.json$|allow\.json$|environments\.yml$|qwick-secrets-|\.github/workflows/merge-gate|\.github/workflows/deploy-app\.yml|\.github/workflows/promote)'
+PROTECTED_RE='(^|/)(hermes-plugins/qwick-guard/|aos/guard/|rules\.json$|allow\.json$|environments\.yml$|qwick-secrets-|\.github/workflows/)'
 MIGRATION_RE='(^|/)(migrations/|.*\.sql$)'
 
 # over_blast_radius FILES_STR NUM_LINES MAX_LINES MAX_FILES HAS_LARGE_LABEL
@@ -169,7 +169,16 @@ run_step() (
   git() {
     case "$*" in
       *--shortstat*) case "$fixture" in metadata) printf '%s\n' '1 file changed, 801 insertions(+)' ;; lockfile) : ;; *) printf '%s\n' '1 file changed, 1 insertion(+)' ;; esac ;;
-      *--name-only*) if [ "$fixture" = metadata ]; then printf '%s\n' migrations/0001.sql; fi ;;
+      *'--name-only -z'*)
+        case "$fixture" in
+          metadata) printf '%s\0' migrations/0001.sql ;;
+          ordinary_workflow) printf '%s\0' .github/workflows/ordinary-ci.yml ;;
+        esac ;;
+      *--name-only*)
+        case "$fixture" in
+          metadata) printf '%s\n' migrations/0001.sql ;;
+          ordinary_workflow) printf '%s\n' .github/workflows/ordinary-ci.yml ;;
+        esac ;;
     esac
   }
   gitleaks() { return 0; }
@@ -180,6 +189,7 @@ run_step() (
   export fixture fixture_dir live_head rollback large_label migration_label
   export -f gh git gitleaks sleep
   REPO=local/fixture PR_NUMBER=1 HEAD_SHA=${event_head:-abcdef123456} BASE_SHA=123456abcdef \
+    REQUIRED_CHECKS=${required_checks-'["first","external-ci"]'} \
     RUN_URL=https://example.invalid/run MAX_LINES=800 MAX_FILES=30 TMPDIR="$scratch" \
     /bin/bash "$scratch/step.sh"
 )
@@ -205,10 +215,28 @@ if run_step transitions && grep -Fq 'state=success' "$scratch/result" && [ -e "$
 else
   bad 'G1 observes pending-to-success on the same head'
 fi
+if required_checks='["first","required build"]' run_step green &&
+   grep -Fq 'state=failure' "$scratch/result" && grep -Fq 'required build' "$scratch/report"; then
+  ok 'G1 does not pass with a successful check and an absent required check'
+else
+  bad 'G1 does not pass with a successful check and an absent required check'
+fi
+if required_checks='[]' run_step green && grep -Fq 'state=failure' "$scratch/result" &&
+   grep -Fq 'required check coverage unverified' "$scratch/report"; then
+  ok 'G1 does not pass when no expected checks are configured'
+else
+  bad 'G1 does not pass when no expected checks are configured'
+fi
 if run_step lockfile && grep -Fq 'state=success' "$scratch/result" && grep -Fq '0 lines / 0 files' "$scratch/report"; then
   ok 'G7 counts a lockfile-only diff as zero'
 else
   bad 'G7 counts a lockfile-only diff as zero'
+fi
+if run_step ordinary_workflow && grep -Fq 'state=success' "$scratch/result" &&
+   grep -Fq '  - .github/workflows/ordinary-ci.yml' "$scratch/report"; then
+  ok 'G8 flags an ordinary workflow without failing the gate'
+else
+  bad 'G8 flags an ordinary workflow without failing the gate'
 fi
 
 if run_step superseded && grep -Fq 'state=success' "$scratch/result"; then
