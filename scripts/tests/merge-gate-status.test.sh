@@ -129,7 +129,7 @@ echo ""
 # Exercise the actual Actions shell block with fixture responses, not a copy
 # of its predicates. No GitHub writes or runner secrets are needed.
 scratch=$(mktemp -d)
-trap 'rm -f "$scratch/step.sh" "$scratch/result" "$scratch/report" "$scratch/polled"; rmdir "$scratch"' EXIT
+trap 'rm -f "$scratch/step.sh" "$scratch/result" "$scratch/report" "$scratch/polled" "$scratch/comment-target"; rmdir "$scratch"' EXIT
 repo_root=$(cd "$(dirname "$0")/../.." && pwd)
 awk '/^        run: \|$/ { step=1; next } step { print substr($0, 11) }' \
   "$repo_root/.github/workflows/merge-gate.yml" > "$scratch/step.sh"
@@ -160,13 +160,31 @@ run_step() (
         fi ;;
       'pr view '*body*) printf '%s\n' 'Kanban: t_deadbeef'; if [ "${rollback:-false}" = true ]; then printf '%s\n' 'Rollback: revert'; fi ;;
       'pr view '*labels*large-change*) printf '%s\n' "${large_label:-false}" ;;
-      'pr view '*labels*migration*) printf '%s\n' "${migration_label:-false}" ;;
+      'pr view '*labels*migration*)
+        if [ "${labels_error:-false}" = true ]; then return 1; fi
+        printf '%s\n' "${migration_label:-false}" ;;
       *'/pulls/1 '*) printf '%s\n' "${live_head:-$HEAD_SHA}" ;;
       'api -X POST '*'/issues/1/comments'*)
         if [ "${comment_error:-false}" = true ]; then return 1; fi
         printf '%s\n' "${6#body=}" > "$fixture_dir/report" ;;
+      'api -X PATCH '*'/issues/comments/'*)
+        printf '%s\n' "$4" > "$fixture_dir/comment-target"
+        printf '%s\n' "${6#body=}" > "$fixture_dir/report" ;;
       'api -X POST '*'/statuses/'*) printf '%s\n' "$*" > "$fixture_dir/result" ;;
-      *'/issues/1/comments'*) : ;;
+      *'/issues/1/comments'*)
+        local comments='[]'
+        case "$fixture" in
+          human_marker|bot_report)
+            comments='[{"id":101,"user":{"login":"alice","type":"User"},"body":"<!-- merge-gate-report -->"},{"id":102,"user":{"login":"other-app[bot]","type":"Bot"},"body":"<!-- merge-gate-report -->"}]' ;;
+        esac
+        if [ "$fixture" = bot_report ]; then
+          comments=$(jq -c '. + [{id:103,user:{login:"github-actions[bot]",type:"Bot"},body:"<!-- merge-gate-report -->"}]' <<< "$comments")
+        fi
+        if [[ $* == *' --jq '* ]]; then
+          jq -r "${!#}" <<< "$comments"
+        else
+          printf '%s\n' "$comments"
+        fi ;;
       *) printf 'Unexpected gh invocation: %s\n' "$*" >&2; return 2 ;;
     esac
   }
@@ -189,10 +207,10 @@ run_step() (
   }
   gitleaks() { return 0; }
   sleep() { :; }
-  rm -f "$scratch/polled" "$scratch/report" "$scratch/result"
+  rm -f "$scratch/polled" "$scratch/report" "$scratch/result" "$scratch/comment-target"
   fixture=$1
   fixture_dir=$scratch
-  export fixture fixture_dir live_head rollback large_label migration_label comment_error
+  export fixture fixture_dir live_head rollback large_label migration_label comment_error labels_error
   export -f gh git gitleaks sleep
   REPO=local/fixture PR_NUMBER=1 HEAD_SHA=${event_head:-abcdef123456} BASE_SHA=123456abcdef \
     REQUIRED_CHECKS=${required_checks-'["first","external-ci"]'} \
@@ -305,6 +323,28 @@ if run_step migration_rename && grep -Fq 'state=failure' "$scratch/result" &&
   ok 'G9 flags a migration renamed out of its original directory'
 else
   bad 'G9 flags a migration renamed out of its original directory'
+fi
+
+if rollback=true large_label=true migration_label=true same_head_metadata success run_step metadata &&
+   rc=0 && { error_log=$(rollback=true large_label=true labels_error=true run_step metadata 2>&1) || rc=$?; } &&
+   [ "$rc" -ne 0 ] && [ ! -e "$scratch/report" ] && [ -e "$scratch/result" ] &&
+   grep -Fq '/statuses/abcdef123456 -f state=pending' "$scratch/result" &&
+   [[ $error_log == *'::error::Merge-gate evaluation did not complete'* ]]; then
+  ok 'same-head lookup error leaves the gate pending and fails the step'
+else
+  bad 'same-head lookup error leaves the gate pending and fails the step'
+fi
+
+if run_step bot_report && [ -e "$scratch/comment-target" ] &&
+   grep -Fxq 'repos/local/fixture/issues/comments/103' "$scratch/comment-target"; then
+  ok 'report updates the Actions bot comment, skipping earlier human and other-app markers'
+else
+  bad 'report updates the Actions bot comment, skipping earlier human and other-app markers'
+fi
+if run_step human_marker && [ -e "$scratch/report" ] && [ ! -e "$scratch/comment-target" ]; then
+  ok 'report creates a bot comment when only human and other-app markers exist'
+else
+  bad 'report creates a bot comment when only human and other-app markers exist'
 fi
 
 echo "merge-gate-status.test.sh: ${PASS} passed, ${FAIL} failed"

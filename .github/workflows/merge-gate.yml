@@ -98,8 +98,28 @@ jobs:
         run: |
           set -euo pipefail
 
+          publish_status() {
+            gh api -X POST "repos/${REPO}/statuses/${HEAD_SHA}" \
+              -f state="$1" -f context="merge-gate" \
+              -f description="${2:0:140}" -f target_url="$RUN_URL" >/dev/null
+          }
+          if ! publish_status pending 'merge-gate: evaluation in progress'; then
+            echo '::error::Unable to mark the merge-gate status pending; refusing to evaluate'
+            exit 1
+          fi
+          status_published=false
+          scratch=''
+          cleanup() {
+            if [ "$status_published" = false ]; then
+              echo '::error::Merge-gate evaluation did not complete; no successful result was published by this run' >&2
+            fi
+            if [ -n "$scratch" ]; then
+              rm -f "$scratch/report.md" "$scratch/gitleaks.log" "$scratch/action-runs.json" "$scratch/changed-paths"
+              rmdir "$scratch"
+            fi
+          }
+          trap cleanup EXIT
           scratch=$(mktemp -d)
-          trap 'rm -f "$scratch/report.md" "$scratch/gitleaks.log" "$scratch/action-runs.json" "$scratch/changed-paths"; rmdir "$scratch"' EXIT
 
           FAILS=()
           WARNS=()
@@ -296,15 +316,15 @@ jobs:
           } > "$scratch/report.md"
 
           # Publish the exact-head status before any comment API call can fail.
-          gh api -X POST "repos/${REPO}/statuses/${HEAD_SHA}" \
-            -f state="$STATE" \
-            -f context="merge-gate" \
-            -f description="${DESC:0:140}" \
-            -f target_url="$RUN_URL" >/dev/null
+          publish_status "$STATE" "$DESC"
+          status_published=true
           echo "::notice::merge-gate status=${STATE} desc=${DESC}"
 
           # Upsert the PR comment (find-and-edit the marker, else create).
-          EXISTING_ID=$(gh api "repos/${REPO}/issues/${PR_NUMBER}/comments" --paginate --jq ".[] | select(.body | startswith(\"${MARKER}\")) | .id" | sed -n '1p')
+          # This step uses github.token, whose comments are authored by
+          # github-actions[bot], not by the workflow actor.
+          EXISTING_ID=$(gh api "repos/${REPO}/issues/${PR_NUMBER}/comments" --paginate \
+            --jq ".[] | select(.user.type == \"Bot\" and .user.login == \"github-actions[bot]\") | select((.body // \"\") | startswith(\"${MARKER}\")) | .id" | sed -n '1p')
           LIVE_HEAD=$(gh api "repos/${REPO}/pulls/${PR_NUMBER}" --jq '.head.sha')
           if [ -z "$LIVE_HEAD" ]; then
             echo '::error::Cannot verify the live PR head; refusing to update the report'
