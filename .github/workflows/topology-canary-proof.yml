@@ -35,7 +35,9 @@ jobs:
       stage: build
       env_render_script: .github/scripts/topology-canary-env.sh
       dockerfile_path: Dockerfile
-      dockerfile_only: 'true'
+      # deploy-app.yml types this as string; a bare 'true' literal is read
+      # as bool by actionlint, so pass it through an expression.
+      dockerfile_only: ${{ 'true' }}
       workspace_packages: ''
       image_ref: ghcr.io/qwickapps/qwickway@sha256:8c2324fed8a8384723a9089f353aeed3e3e86a8b16a57fbb45fc02705223f82d
       container_port: '80'
