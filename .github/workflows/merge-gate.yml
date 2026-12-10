@@ -1,0 +1,349 @@
+name: Merge Gate Status (Reusable)
+
+# merge-gates design S2 (Projects/merge-gates-design-2026-11-27.md,
+# sections 2, 4, 7 -- read those before changing this file).
+#
+# Posts a visible pass/fail commit status at the PR's exact head SHA (H),
+# plus a per-gate comment on the PR. On GitHub Free this status cannot
+# block a merge -- qwickapps is on the free plan, so private repos have no
+# required checks, no rulesets, no merge queue (design section 1). This
+# workflow is deliberately advisory: "a bypass leaves a visible red mark"
+# (design section 4). The enforcing half of S2 is merge-gate-audit.yml.
+#
+# Scope -- only the gates independently machine-checkable from a GitHub
+# Actions context, without the not-yet-built merge-gate CLI (design S1) or
+# a read path into the Kanban DB:
+#   G1  CI green        -- all caller-listed names present at H, every
+#                           other observed check-run/status green, none pending
+#   G5  Secret scan      -- gitleaks over base...head
+#   G6  Linked to work   -- PR body has `Kanban: t_...` or `Closes #N`
+#   G7  Blast radius     -- changed lines/files vs. 800/40 defaults,
+#                           lockfiles excluded, label `large-change` waives
+#   G8  Protected paths  -- ADVISORY ONLY. Flags the touch; does not fail
+#                           the status. The actual H1 (two independent
+#                           APPROVEs) enforcement is design step S3, not
+#                           built, and S3 explicitly needs its own SDLC
+#                           exception -- this workflow must not pretend to
+#                           enforce it.
+#   G9  Migration flag   -- migrations/**, *.sql, or DROP/TRUNCATE/DELETE
+#                           in the diff needs label `migration` plus a
+#                           `Rollback:` line in the PR body
+#
+# G2 (independent Kanban-recorded review), G3 (tests-present) and G4
+# (design conformance) need either the merge-gate CLI (S1) or a Kanban DB
+# read that this reusable workflow does not have. They are reported as
+# "not evaluated by this workflow" -- never faked as a pass. See
+# docs/merge-gate.md for the full scope note and the S1 dependency.
+
+on:
+  workflow_call:
+    inputs:
+      required_checks:
+        description: "Nonempty JSON array of exact expected check-run names and/or commit status contexts"
+        required: false
+        type: string
+        default: '[]'
+      blast_radius_lines:
+        description: "Max changed lines (excluding lockfiles) before G7 requires the large-change label"
+        required: false
+        type: number
+        default: 800
+      blast_radius_files:
+        description: "Max changed files (excluding lockfiles) before G7 requires the large-change label"
+        required: false
+        type: number
+        default: 40
+
+permissions:
+  actions: read
+  contents: read
+  statuses: write
+  pull-requests: write
+  checks: read
+
+jobs:
+  merge-gate-status:
+    name: merge-gate status
+    concurrency:
+      group: s2-merge-gate-report-pr-${{ github.event.pull_request.number || github.run_id }}
+      cancel-in-progress: false
+    # Reusable: runs in the CALLER's repo context but on the org's shared
+    # runner pool, same convention as validation-evidence-gate.yml --
+    # choco runners are repo-scoped (aos, ci-workflows) and never serve
+    # callers.
+    runs-on: [self-hosted, macmini, macmini-fast]
+    # Fork-PR guard (ci-workflows#184/#185 regression gate, scripts/tests/
+    # self-hosted-fork-pr-guard.test.sh): this reusable workflow runs on a
+    # self-hosted runner and merge-gate-self-check.yml calls it from a
+    # pull_request-triggered job, so it must carry the canonical guard
+    # itself rather than relying on the caller.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Compute gates and post status + comment
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          MAX_LINES: ${{ inputs.blast_radius_lines }}
+          MAX_FILES: ${{ inputs.blast_radius_files }}
+          REQUIRED_CHECKS: ${{ inputs.required_checks }}
+        run: |
+          set -euo pipefail
+
+          publish_status() {
+            gh api -X POST "repos/${REPO}/statuses/${HEAD_SHA}" \
+              -f state="$1" -f context="merge-gate" \
+              -f description="${2:0:140}" -f target_url="$RUN_URL" >/dev/null
+          }
+          if ! publish_status pending 'merge-gate: evaluation in progress'; then
+            echo '::error::Unable to mark the merge-gate status pending; refusing to evaluate'
+            exit 1
+          fi
+          status_published=false
+          scratch=''
+          cleanup() {
+            if [ "$status_published" = false ]; then
+              echo '::error::Merge-gate evaluation did not complete; no successful result was published by this run' >&2
+            fi
+            if [ -n "$scratch" ]; then
+              rm -f "$scratch/report.md" "$scratch/gitleaks.log" "$scratch/action-runs.json" "$scratch/changed-paths" "$scratch/changes.patch"
+              rmdir "$scratch"
+            fi
+          }
+          trap cleanup EXIT
+          scratch=$(mktemp -d)
+
+          FAILS=()
+          WARNS=()
+          REPORT=""
+
+          add_line() { REPORT="${REPORT}${1}
+          "; }
+
+          # ---- G1: CI green at H (every other check-run/status) --------
+          add_line "### G1 — CI green"
+          evaluate_ci() {
+          if ! EXPECTED=$(jq -cse 'select(length == 1) | .[0] |
+              select(type == "array" and length > 0 and all(.[]; type == "string" and test("\\S"))) | unique' <<< "$REQUIRED_CHECKS"); then
+            add_line "- required check coverage unverified: configure required_checks as a nonempty JSON array of names"
+            FAILS+=("G1 CI green: required check names missing or invalid")
+            return 0
+          fi
+          for ((attempt=1; attempt<=13; attempt++)); do
+            CHECK_PAGES=$(gh api "repos/${REPO}/commits/${HEAD_SHA}/check-runs" --paginate)
+            # A check name alone is not an identity: distinct workflow files
+            # can publish the same job name. Join Actions suites to their
+            # workflow and trigger, retaining unmatched suites independently.
+            gh api "repos/${REPO}/actions/runs?head_sha=${HEAD_SHA}&per_page=100" --paginate > "$scratch/action-runs.json"
+            OTHER_RUNS=$(printf '%s\n' "$CHECK_PAGES" | jq -cs --slurpfile pages "$scratch/action-runs.json" '
+              ([$pages[].workflow_runs[]] | map(select(.check_suite_id and .workflow_id) |
+                {key: (.check_suite_id | tostring), value: .}) | from_entries) as $by_suite |
+              [.[].check_runs[] | select(.name | test("(^| / )merge-gate status$") | not) |
+                . as $check |
+                (if .app.slug == "github-actions" then $by_suite[(.check_suite.id | tostring)] else null end) as $run |
+                { check: $check, order: ($run.id // 0),
+                  key: (if $run then
+                    [$check.app.id, $run.workflow_id, $run.event, $run.head_repository.id, $run.head_branch, $check.name]
+                  else [$check.app.id, $check.check_suite.id, $check.name] end) }] |
+              group_by(.key) | map((max_by(.order).order) as $latest |
+                .[] | select(.order == $latest) | .check)')
+            OTHER_STATUSES=$(gh api "repos/${REPO}/commits/${HEAD_SHA}/status" --paginate |
+              jq -cs '[.[].statuses[] | select(.context != "merge-gate")]')
+            RUN_COUNT=$(echo "$OTHER_RUNS" | jq 'length')
+            PENDING=$(echo "$OTHER_RUNS" | jq '[.[] | select(.status != "completed")] | length')
+            FAILING=$(echo "$OTHER_RUNS" | jq '[.[] | select(.status == "completed" and (.conclusion | IN("success","skipped") | not))] | length')
+            STATUS_PENDING=$(echo "$OTHER_STATUSES" | jq '[.[] | select(.state == "pending")] | length')
+            STATUS_FAILING=$(echo "$OTHER_STATUSES" | jq '[.[] | select(.state != "success" and .state != "pending")] | length')
+            MISSING=$(jq -cn --argjson expected "$EXPECTED" --argjson runs "$OTHER_RUNS" --argjson statuses "$OTHER_STATUSES" '
+              $expected - ([$runs[].name] + [$statuses[].context])')
+            if [ "$FAILING" -gt 0 ] || [ "$STATUS_FAILING" -gt 0 ] ||
+               { [ "$MISSING" = '[]' ] && [ "$PENDING" -eq 0 ] && [ "$STATUS_PENDING" -eq 0 ]; }; then
+              break
+            fi
+            if [ "$attempt" -lt 13 ]; then sleep 15; fi
+          done
+
+          if [ "$FAILING" -gt 0 ] || [ "$STATUS_FAILING" -gt 0 ]; then
+            add_line "- ${FAILING} failing check-run(s), ${STATUS_FAILING} failing status(es)"
+            FAILS+=("G1 CI green: failing checks")
+          elif [ "$MISSING" != '[]' ]; then
+            add_line "- timed out waiting for required checks at H: ${MISSING}"
+            FAILS+=("G1 CI green: required checks missing after polling")
+          elif [ "$PENDING" -gt 0 ] || [ "$STATUS_PENDING" -gt 0 ]; then
+            add_line "- timed out: ${PENDING} pending check-run(s), ${STATUS_PENDING} pending status(es)"
+            FAILS+=("G1 CI green: checks or statuses still pending after polling")
+          else
+            add_line "- pass: all configured checks present; ${RUN_COUNT} check-run(s) and observed statuses green"
+          fi
+          }
+          evaluate_ci
+
+          # ---- G2/G3/G4: not evaluated here -----------------------------
+          add_line ""
+          add_line "### G2 / G3 / G4 — not evaluated by this workflow"
+          add_line "- G2 (independent Kanban review), G3 (tests present) and G4 (design"
+          add_line "  conformance) need the merge-gate CLI (design S1, not built) or a Kanban"
+          add_line "  DB read this workflow does not have. Treat these as unverified, not"
+          add_line "  passed — do not read a clean merge-gate status as covering them."
+
+          # ---- G5: secret scan (gitleaks over base...head) -------------
+          add_line ""
+          add_line "### G5 — Secret scan"
+          if command -v gitleaks >/dev/null 2>&1 && [ -n "${BASE_SHA:-}" ]; then
+            if gitleaks detect --log-opts="${BASE_SHA}..${HEAD_SHA}" --no-banner --exit-code 1 >"$scratch/gitleaks.log" 2>&1; then
+              add_line "- pass: gitleaks found nothing in base...head"
+            else
+              add_line "- gitleaks reported findings (see run log)"
+              FAILS+=("G5 secret scan: gitleaks findings")
+            fi
+          elif [ -z "${BASE_SHA:-}" ]; then
+            add_line "- cannot scan: missing PR base SHA"
+            FAILS+=("G5 secret scan: missing base SHA")
+          else
+            add_line "- cannot scan: gitleaks unavailable on runner"
+            FAILS+=("G5 secret scan: gitleaks unavailable on runner")
+          fi
+
+          # ---- G6: linked to work ---------------------------------------
+          add_line ""
+          add_line "### G6 — Linked to work"
+          PR_BODY=$(gh pr view "$PR_NUMBER" --repo "$REPO" --json body --jq '.body // ""')
+          if echo "$PR_BODY" | grep -qE 'Kanban: *t_[0-9a-f]+' || echo "$PR_BODY" | grep -qiE 'Closes #[0-9]+'; then
+            add_line "- pass: PR body links a Kanban task or closes an issue"
+          else
+            add_line "- no \`Kanban: t_...\` line and no \`Closes #N\`"
+            WARNS+=("G6 linked to work: no Kanban/Closes reference")
+          fi
+
+          # ---- G7: blast radius ------------------------------------------
+          add_line ""
+          add_line "### G7 — Blast radius"
+          LOCKFILE_EXCLUDES=(':(exclude,glob)**/package-lock.json' ':(exclude,glob)**/yarn.lock'
+            ':(exclude,glob)**/pnpm-lock.yaml' ':(exclude,glob)**/Cargo.lock' ':(exclude,glob)**/go.sum'
+            ':(exclude,glob)**/poetry.lock' ':(exclude,glob)**/uv.lock')
+          CHANGED_FILES=$(git diff --name-only "${BASE_SHA}...${HEAD_SHA}" -- . "${LOCKFILE_EXCLUDES[@]}")
+          NUM_FILES=$(printf '%s\n' "$CHANGED_FILES" | awk 'NF {n++} END {print n+0}')
+          NUM_LINES=$(LC_ALL=C git diff --shortstat "${BASE_SHA}...${HEAD_SHA}" -- . "${LOCKFILE_EXCLUDES[@]}" |
+            awk '{for (i=2; i<=NF; i++) if ($i ~ /^(insertions?|deletions?)(,|\(|$)/) total+=$(i-1)} END {print total+0}')
+          HAS_LARGE_LABEL=$(gh pr view "$PR_NUMBER" --repo "$REPO" --json labels --jq '[.labels[].name] | any(. == "large-change")')
+          if [ "$NUM_LINES" -gt "$MAX_LINES" ] || [ "$NUM_FILES" -gt "$MAX_FILES" ]; then
+            if [ "$HAS_LARGE_LABEL" = "true" ]; then
+              add_line "- ${NUM_LINES} lines / ${NUM_FILES} files, over default limits (${MAX_LINES}/${MAX_FILES}) but \`large-change\` label present"
+            else
+              add_line "- ${NUM_LINES} lines / ${NUM_FILES} files, over default limits (${MAX_LINES}/${MAX_FILES}), no \`large-change\` label"
+              FAILS+=("G7 blast radius: ${NUM_LINES} lines / ${NUM_FILES} files, no large-change label")
+            fi
+          else
+            add_line "- pass: ${NUM_LINES} lines / ${NUM_FILES} files (lockfiles excluded)"
+          fi
+
+          # ---- G8: protected paths (advisory only — H1 is S3, not built) -
+          add_line ""
+          add_line "### G8 — Protected paths (advisory; H1 enforcement is S3, not built)"
+          PROTECTED_RE='(^|/)(hermes-plugins/qwick-guard/|aos/guard/|rules\.json$|allow\.json$|environments\.yml$|qwick-secrets-|\.github/workflows/)'
+          git diff --name-only -z --no-renames "${BASE_SHA}...${HEAD_SHA}" > "$scratch/changed-paths"
+          protected=false
+          while IFS= read -r -d '' f; do
+            if [[ $f =~ $PROTECTED_RE ]]; then
+              if [ "$protected" = false ]; then
+                add_line "- touches protected path(s), H1 (two independent APPROVEs) would apply once S3 ships:"
+                protected=true
+              fi
+              add_line "  - $(printf '%q' "$f")"
+            fi
+          done < "$scratch/changed-paths"
+          if [ "$protected" = true ]; then
+            WARNS+=("G8 protected paths: touched (H1 not enforced yet — see design S3)")
+          else
+            add_line "- pass: no protected paths touched"
+          fi
+
+          # ---- G9: migration / destructive flag ---------------------------
+          add_line ""
+          add_line "### G9 — Migration / destructive flag"
+          MIGRATION_RE='(^|/)(migrations/|.*\.sql$)'
+          MIGRATION_TOUCHED=false
+          while IFS= read -r -d '' f; do
+            if [[ $f =~ $MIGRATION_RE ]]; then
+              MIGRATION_TOUCHED=true
+              break
+            fi
+          done < "$scratch/changed-paths"
+          git diff --no-ext-diff --no-textconv --no-color --no-prefix \
+            --output-indicator-new=+ --output-indicator-old=- --output-indicator-context=' ' \
+            "${BASE_SHA}...${HEAD_SHA}" > "$scratch/changes.patch"
+          DESTRUCTIVE_DIFF=$(LC_ALL=C awk '
+            /^diff --git / { in_hunk = 0; next }
+            /^@@ / { in_hunk = 1; next }
+            in_hunk && /^\+/ && toupper(substr($0, 2)) ~ /(^|[^[:alnum:]_])(DROP|TRUNCATE|DELETE)([^[:alnum:]_]|$)/ { found = 1 }
+            END { if (found) print "true" }
+          ' "$scratch/changes.patch")
+          if [ "$MIGRATION_TOUCHED" = true ] || [ -n "$DESTRUCTIVE_DIFF" ]; then
+            HAS_MIGRATION_LABEL=$(gh pr view "$PR_NUMBER" --repo "$REPO" --json labels --jq '[.labels[].name] | any(. == "migration")')
+            HAS_ROLLBACK=$(echo "$PR_BODY" | grep -qiE '^Rollback:' && echo true || echo false)
+            if [ "$HAS_MIGRATION_LABEL" = "true" ] && [ "$HAS_ROLLBACK" = "true" ]; then
+              add_line "- migration/destructive diff present, \`migration\` label and \`Rollback:\` line both present"
+            else
+              add_line "- migration/destructive diff present, missing migration label and/or Rollback: line"
+              FAILS+=("G9 migration flag: missing label and/or Rollback: line")
+            fi
+          else
+            add_line "- pass: no migration/destructive pattern in diff"
+          fi
+
+          # ---- Decide overall status --------------------------------------
+          if [ "${#FAILS[@]}" -gt 0 ]; then
+            STATE="failure"
+            DESC="merge-gate: ${#FAILS[@]} gate(s) failed (${FAILS[0]})"
+          elif [ "${#WARNS[@]}" -gt 0 ]; then
+            STATE="success"
+            DESC="merge-gate: pass with ${#WARNS[@]} advisory note(s)"
+          else
+            STATE="success"
+            DESC="merge-gate: all evaluated gates pass"
+          fi
+
+          MARKER="<!-- merge-gate-report -->"
+          {
+            printf '%s\n' "$MARKER"
+            echo "## merge-gate status report — \`${HEAD_SHA:0:12}\`"
+            echo ""
+            echo "Overall: **${STATE}** — ${DESC}"
+            echo ""
+            echo "$REPORT"
+            echo "---"
+            echo "*G2/G3/G4 are not evaluated by this automated check (design S1 dependency)."
+            echo "This status is advisory on GitHub Free — see design section 4.*"
+            echo ""
+            echo "*Posted by [merge-gate](${RUN_URL}) at $(date -u '+%Y-%m-%d %H:%M:%S UTC')*"
+          } > "$scratch/report.md"
+
+          # Publish the exact-head status before any comment API call can fail.
+          publish_status "$STATE" "$DESC"
+          status_published=true
+          echo "::notice::merge-gate status=${STATE} desc=${DESC}"
+
+          # Upsert the PR comment (find-and-edit the marker, else create).
+          # This step uses github.token, whose comments are authored by
+          # github-actions[bot], not by the workflow actor.
+          EXISTING_ID=$(gh api "repos/${REPO}/issues/${PR_NUMBER}/comments" --paginate \
+            --jq ".[] | select(.user.type == \"Bot\" and .user.login == \"github-actions[bot]\") | select((.body // \"\") | startswith(\"${MARKER}\")) | .id" | sed -n '1p')
+          LIVE_HEAD=$(gh api "repos/${REPO}/pulls/${PR_NUMBER}" --jq '.head.sha')
+          if [ -z "$LIVE_HEAD" ]; then
+            echo '::error::Cannot verify the live PR head; refusing to update the report'
+            exit 1
+          elif [ "$LIVE_HEAD" != "$HEAD_SHA" ]; then
+            echo '::notice::PR head has changed; leaving the shared report untouched'
+          elif [ -n "$EXISTING_ID" ]; then
+            gh api -X PATCH "repos/${REPO}/issues/comments/${EXISTING_ID}" -f body="$(cat "$scratch/report.md")" >/dev/null
+          else
+            gh api -X POST "repos/${REPO}/issues/${PR_NUMBER}/comments" -f body="$(cat "$scratch/report.md")" >/dev/null
+          fi

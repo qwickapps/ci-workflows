@@ -1,0 +1,34 @@
+name: merge-gate (self-check)
+
+# ci-workflows dogfoods its own reusable merge-gate/merge-gate-audit
+# workflows on itself -- first wave of the design S2 rollout (see
+# docs/merge-gate.md). Named merge-gate-self-check.yml rather than
+# merge-gate.yml so it never collides with the reusable workflow file it
+# calls, which lives in this same repo.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, edited, labeled, unlabeled]
+  push:
+    branches: [main]
+
+jobs:
+  status:
+    if: github.event_name == 'pull_request'
+    permissions:
+      actions: read
+      contents: read
+      statuses: write
+      pull-requests: write
+      checks: read
+    uses: ./.github/workflows/merge-gate.yml
+    with:
+      required_checks: '["pr-required"]'
+
+  audit:
+    if: github.event_name == 'push'
+    permissions:
+      contents: read
+      statuses: read
+      issues: write
+    uses: ./.github/workflows/merge-gate-audit.yml
