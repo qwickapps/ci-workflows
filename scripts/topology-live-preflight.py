@@ -5,8 +5,8 @@ Extends scripts/topology-admission.py (the input-tuple/registry check) with a
 second, independent layer that reads REAL, live infrastructure state at
 deploy time:
 
-  1. docker swarm service state on every registered CapRover host, over SSH
-     (oci-gateway, oci-main, server1-qwickforge) -- including hand-made
+  1. docker swarm service state on every active CapRover host, over SSH
+     (oci-gateway, oci-main) -- including hand-made
      swarm services that are NOT CapRover-managed apps (the 2026-10-08
      finding: qwickapps-mcp-gateway-canary-20261003).
   2. Tailscale device state via the tailnet API -- online devices claiming
@@ -57,11 +57,11 @@ def _load_topology_admission_module():
 
 ta = _load_topology_admission_module()
 
-DEFAULT_CAPROVER_HOSTS = ["oci-gateway", "oci-main", "server1-qwickforge"]
+DEFAULT_CAPROVER_HOSTS = ["oci-gateway", "oci-main"]
 SSH_USER = "ubuntu"
 SSH_JUMP = {
     # host -> jump host, if the host is not directly reachable from the
-    # runner. None of the three registered CapRover hosts are known to need
+    # runner. Neither active CapRover host is known to need
     # one today (unlike oci-dev, which jumps via oci-main) -- kept as a map,
     # not a constant, so a future host can declare one without a code change.
 }
