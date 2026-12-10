@@ -65,7 +65,11 @@ SSH_JUMP = {
     # one today (unlike oci-dev, which jumps via oci-main) -- kept as a map,
     # not a constant, so a future host can declare one without a code change.
 }
-SSH_TIMEOUT_SECONDS = 15
+SSH_CONNECT_TIMEOUT_SECONDS = 15
+# Swarm managers with many services can take materially longer than the SSH
+# handshake to serialize `docker service inspect` for the full fleet. Keep the
+# operation bounded, but do not reuse the connection timeout as its budget.
+SSH_COMMAND_TIMEOUT_SECONDS = 90
 HTTP_TIMEOUT_SECONDS = 15
 GHOST_SUFFIX_RE = re.compile(r"^(?P<base>[a-z0-9-]+)-(?P<n>\d+)$")
 
@@ -102,14 +106,17 @@ def run_ssh(host: str, command: str) -> str:
         "ssh",
         "-o", "BatchMode=yes",
         "-o", "StrictHostKeyChecking=accept-new",
-        "-o", f"ConnectTimeout={SSH_TIMEOUT_SECONDS}",
+        "-o", f"ConnectTimeout={SSH_CONNECT_TIMEOUT_SECONDS}",
     ]
     if jump:
         ssh_cmd += ["-o", f"ProxyJump={SSH_USER}@{jump}"]
     ssh_cmd += [f"{SSH_USER}@{host}", command]
     try:
         proc = subprocess.run(
-            ssh_cmd, capture_output=True, text=True, timeout=SSH_TIMEOUT_SECONDS + 5
+            ssh_cmd,
+            capture_output=True,
+            text=True,
+            timeout=SSH_COMMAND_TIMEOUT_SECONDS,
         )
     except (subprocess.TimeoutExpired, OSError) as exc:
         raise LiveStateUnreachable(f"ssh to {host} failed to run: {exc}") from exc
