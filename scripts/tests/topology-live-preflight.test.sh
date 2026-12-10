@@ -18,6 +18,35 @@ pass=0; fail=0
 expect_pass() { local label="$1"; shift; if "$@" >"$TMP/out.$label.log" 2>&1; then echo "PASS $label"; pass=$((pass+1)); else echo "FAIL expected pass: $label"; cat "$TMP/out.$label.log" >&2; fail=$((fail+1)); fi; }
 expect_deny() { local label="$1"; shift; if "$@" >"$TMP/out.$label.log" 2>&1; then echo "FAIL expected deny: $label"; cat "$TMP/out.$label.log" >&2; fail=$((fail+1)); else echo "PASS denied $label"; pass=$((pass+1)); fi; }
 
+# A loaded Swarm manager can need more than the SSH connection timeout to
+# serialize every service specification. Keep connection establishment tight,
+# but give the bounded remote command enough time to finish.
+if python3 - "$ROOT/scripts/topology-live-preflight.py" <<'PY'
+import importlib.util
+import subprocess
+import sys
+from unittest import mock
+
+spec = importlib.util.spec_from_file_location("topology_live_preflight", sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+assert spec.loader is not None
+spec.loader.exec_module(module)
+with mock.patch.object(
+    module.subprocess,
+    "run",
+    return_value=subprocess.CompletedProcess(["ssh"], 0, stdout="", stderr=""),
+) as run:
+    module.run_ssh("oci-main", "docker service inspect example")
+call = run.call_args
+assert call.kwargs["timeout"] >= 60, call.kwargs["timeout"]
+assert f"ConnectTimeout={module.SSH_CONNECT_TIMEOUT_SECONDS}" in call.args[0]
+PY
+then
+  echo "PASS SSH command budget is distinct from connect timeout"; pass=$((pass+1))
+else
+  echo "FAIL SSH command budget is distinct from connect timeout"; fail=$((fail+1))
+fi
+
 # --- fake ssh: simulates `docker service ls` / `docker service inspect` ---
 # Scenario is selected via $FAKE_SWARM_SCENARIO so different tests can set
 # different live states without re-writing the binary.
