@@ -608,24 +608,26 @@ jobs:
             exit 1
           fi
 
-          echo "stage=${STAGE}" >> "$GITHUB_OUTPUT"
-          echo "app_name=${APP_NAME}" >> "$GITHUB_OUTPUT"
-          echo "env_label=${ENV_LABEL}" >> "$GITHUB_OUTPUT"
-          echo "image_name=${IMAGE_BASE}" >> "$GITHUB_OUTPUT"
-          echo "source_image_ref=${INPUT_IMAGE}" >> "$GITHUB_OUTPUT"
-          echo "image_ref=${IMAGE_REF}" >> "$GITHUB_OUTPUT"
-          echo "prior_tag=${PRIOR_TAG}" >> "$GITHUB_OUTPUT"
-          echo "next_tag=${NEXT_TAG}" >> "$GITHUB_OUTPUT"
-          echo "target_app=${TARGET_APP}" >> "$GITHUB_OUTPUT"
-          echo "target_app_url=${TARGET_APP_URL}" >> "$GITHUB_OUTPUT"
-          echo "gateway_app_name=${GATEWAY_APP_NAME}" >> "$GITHUB_OUTPUT"
-          echo "stable_app_url=${STABLE_APP_URL}" >> "$GITHUB_OUTPUT"
-          echo "caprover_host_name=${CAPROVER_HOST_NAME}" >> "$GITHUB_OUTPUT"
-          echo "caprover_required=${CAPROVER_REQUIRED}" >> "$GITHUB_OUTPUT"
-          echo "run_migrations_for_stage=${RUN_MIGRATIONS_FOR_STAGE}" >> "$GITHUB_OUTPUT"
-          echo "build_required=${BUILD_REQUIRED}" >> "$GITHUB_OUTPUT"
-          echo "bootstrap_first_stable=${BOOTSTRAP_FIRST_STABLE}" >> "$GITHUB_OUTPUT"
-          echo "canary=${CANARY}" >> "$GITHUB_OUTPUT"
+          {
+            echo "stage=${STAGE}"
+            echo "app_name=${APP_NAME}"
+            echo "env_label=${ENV_LABEL}"
+            echo "image_name=${IMAGE_BASE}"
+            echo "source_image_ref=${INPUT_IMAGE}"
+            echo "image_ref=${IMAGE_REF}"
+            echo "prior_tag=${PRIOR_TAG}"
+            echo "next_tag=${NEXT_TAG}"
+            echo "target_app=${TARGET_APP}"
+            echo "target_app_url=${TARGET_APP_URL}"
+            echo "gateway_app_name=${GATEWAY_APP_NAME}"
+            echo "stable_app_url=${STABLE_APP_URL}"
+            echo "caprover_host_name=${CAPROVER_HOST_NAME}"
+            echo "caprover_required=${CAPROVER_REQUIRED}"
+            echo "run_migrations_for_stage=${RUN_MIGRATIONS_FOR_STAGE}"
+            echo "build_required=${BUILD_REQUIRED}"
+            echo "bootstrap_first_stable=${BOOTSTRAP_FIRST_STABLE}"
+            echo "canary=${CANARY}"
+          } >> "$GITHUB_OUTPUT"
 
   # -- Immutable env var gate -----------------------------------------------
   validate-env:
@@ -1290,10 +1292,12 @@ jobs:
           esac
           REGISTRY_APP="$(python3 -c 'import json,sys; services=json.load(open(sys.argv[1], encoding="utf-8"))["services"]; matches=[entry["app"] for entry in services if entry["canonical_hostname"].lower() == sys.argv[2].lower()]; print(matches[0]) if len(matches) == 1 else sys.exit(f"expected exactly one registry identity for {sys.argv[2]!r}, found {len(matches)}")' .ci-workflows/config/service-identities.json "$TS_HOSTNAME")" || { echo "::error::cannot resolve canonical registry app for TS_HOSTNAME=${TS_HOSTNAME}"; exit 1; }
           DEPLOYED_SERVICE="srv-captain--${{ needs.resolve-stage.outputs.target_app }}"
-          echo "applicable=true" >> "$GITHUB_OUTPUT"
-          echo "ts-hostname=$TS_HOSTNAME" >> "$GITHUB_OUTPUT"
-          echo "host-key=$HOST_KEY" >> "$GITHUB_OUTPUT"
-          echo "registry-app=$REGISTRY_APP" >> "$GITHUB_OUTPUT"
+          {
+            echo "applicable=true"
+            echo "ts-hostname=$TS_HOSTNAME"
+            echo "host-key=$HOST_KEY"
+            echo "registry-app=$REGISTRY_APP"
+          } >> "$GITHUB_OUTPUT"
 
           # TS_API_KEY fallback: same proven pattern as the infra#101 LB
           # guard further below (secrets-service fetch if the GH secret is
@@ -1443,7 +1447,6 @@ jobs:
       - name: Configure target slot (atomic env + config)
         run: |
           set -euo pipefail
-          APP="${{ needs.resolve-stage.outputs.app_name }}"
           ENV="${{ needs.resolve-stage.outputs.env_label }}"
           TARGET_APP="${{ needs.resolve-stage.outputs.target_app }}"
           ENV_FILE="${{ steps.env-file.outputs.path }}"
