@@ -299,7 +299,7 @@ class CleanupSafetyTests(unittest.TestCase):
 
     def test_workflow_uses_runner_temp_for_each_report(self):
         workflow = (ROOT / ".github/workflows/org-branch-hygiene.yml").read_text()
-        self.assertIn("${{ runner.temp }}/hygiene-report-${{ github.run_id }}.json", workflow)
+        self.assertIn("REPORT_PATH=$RUNNER_TEMP/hygiene-report-$GITHUB_RUN_ID.json", workflow)
         self.assertNotIn("/tmp/hygiene-report.json", workflow)
 
     def test_positive_path_deletes_exact_ref_only_after_all_checks(self):

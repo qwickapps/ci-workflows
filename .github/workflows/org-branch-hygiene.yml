@@ -49,11 +49,12 @@ jobs:
     # Do not run branch-deletion code from a fork-controlled PR workflow.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     timeout-minutes: 30
-    env:
-      REPORT_PATH: ${{ runner.temp }}/hygiene-report-${{ github.run_id }}.json
     steps:
       - name: Checkout scripts
         uses: actions/checkout@v4
+
+      - name: Set isolated report path
+        run: echo "REPORT_PATH=$RUNNER_TEMP/hygiene-report-$GITHUB_RUN_ID.json" >> "$GITHUB_ENV"
 
       - name: Run targeted cleanup or organization audit
         env:
