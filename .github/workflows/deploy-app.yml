@@ -256,14 +256,15 @@ jobs:
       - name: Checkout stable-host policy
         uses: actions/checkout@v4
         with:
-          repository: qwickapps/ci-workflows
-          ref: main
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
           path: .ci-workflows-policy
           sparse-checkout: |
             config/stable-host-policy.json
             scripts/stable-host-policy.sh
             policy/oci-main-apps.txt
             scripts/check-app-name.sh
+            scripts/lib/app-allowlist.sh
           sparse-checkout-cone-mode: false
       - name: Resolve canonical stage contract
         id: meta

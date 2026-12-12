@@ -143,8 +143,8 @@ IN_STAGE=build IN_APP_NAME=faabzi IN_CAPROVER_HOST=captain.dev.qwickforge.com \
   "stage 'build' must deploy to 'captain.app.qwickforge.com'"
 
 # GREEN: build/dev stage, repointed oci-main host.
-IN_STAGE=build IN_APP_NAME=faabzi IN_CAPROVER_HOST=captain.app.qwickforge.com \
-  assert_succeeds "build stage targeting the repointed oci-main host succeeds"
+IN_STAGE=build IN_APP_NAME=qwickapps-mcp IN_CAPROVER_HOST=captain.app.qwickforge.com \
+  assert_succeeds "existing qwickapps-mcp build resolves to its allowlisted dev slot"
 
 # RED: uat stage pointed at oci-dev.
 IN_STAGE=uat IN_APP_NAME=qwickapps-mcp IN_CAPROVER_HOST=captain.dev.qwickforge.com \

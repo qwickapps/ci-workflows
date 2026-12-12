@@ -30,6 +30,7 @@ qwickapps-codesearch-mcp bare
 qwickapps-db-main bare
 qwickapps-db-pool-dev bare
 qwickapps-db-pool-main bare
+qwickapps-documents dev
 qwickapps-documents live
 qwickapps-forge live
 qwickapps-forge stable
@@ -39,6 +40,7 @@ qwickapps-ide uat
 qwickapps-llm live
 qwickapps-log-server live
 qwickapps-log-server uat
+qwickapps-mcp dev
 qwickapps-mcp live
 qwickapps-mcp stable
 qwickapps-mcp uat
