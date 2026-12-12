@@ -240,44 +240,6 @@
       "images": ["ghcr.io/qwickapps/voice"]
     },
     {
-      "canonical_hostname": "qwickapps-forge",
-      "workload_owner": "forge-platform",
-      "repo": "qwickapps/forge",
-      "platform": "caprover",
-      "app": "qwickapps-forge-p",
-      "required_host": "oci-gateway",
-      "role": "load-balancer",
-      "load_balancer": true,
-      "state": {"mode": "persistent", "volume": "/var/lib/tailscale"},
-      "images": ["ghcr.io/qwickapps/qwickway:latest"],
-      "notes": "Live CapRover appDefinitions readback 2026-11-06: qwickapps-forge-p is enabled, 1 replica, and persistent; the legacy srv-captain--qwickapps-forge app was deleted in the persistent cutover."
-    },
-    {
-      "canonical_hostname": "qwickapps-forge-live",
-      "workload_owner": "forge-platform",
-      "repo": "qwickapps/forge",
-      "platform": "caprover",
-      "app": "srv-captain--qwickapps-forge-live",
-      "required_host": "oci-main",
-      "role": "backend",
-      "load_balancer": false,
-      "state": {"mode": "ephemeral"},
-      "images": ["ghcr.io/qwickapps/img-qwickapps-forge:release"]
-    },
-    {
-      "canonical_hostname": "qwickapps-forge-uat",
-      "workload_owner": "forge-platform",
-      "repo": "qwickapps/forge",
-      "platform": "caprover",
-      "app": "srv-captain--qwickapps-forge-uat",
-      "required_host": "oci-main",
-      "role": "backend",
-      "load_balancer": false,
-      "state": {"mode": "ephemeral"},
-      "images": ["ghcr.io/qwickapps/img-qwickapps-forge:release-candidate"],
-      "notes": "0/0 replicas as of 2026-10-07 live sweep; registered identity, not currently scheduled."
-    },
-    {
       "canonical_hostname": "qwickapps-ide",
       "workload_owner": "ide-platform",
       "repo": "qwickapps/ide",
