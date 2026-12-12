@@ -262,6 +262,8 @@ jobs:
           sparse-checkout: |
             config/stable-host-policy.json
             scripts/stable-host-policy.sh
+            policy/oci-main-apps.txt
+            scripts/check-app-name.sh
           sparse-checkout-cone-mode: false
       - name: Resolve canonical stage contract
         id: meta
@@ -576,6 +578,13 @@ jobs:
               exit 1
               ;;
           esac
+
+          # Refuse unknown oci-main app names before a downstream CapRover
+          # job can call appDefinitions/register. Forge stable is explicitly
+          # placed on macmini-devserver, so it is outside this host policy.
+          if [ "$RESOLVED_HOST" = "$CANONICAL_MAIN_HOST" ]; then
+            .ci-workflows-policy/scripts/check-app-name.sh "$TARGET_APP"
+          fi
 
           if [ -z "$TARGET_APP_URL" ]; then
             TARGET_APP_URL="http://${APP_NAME}-${STAGE}.taile324e7.ts.net:8080"

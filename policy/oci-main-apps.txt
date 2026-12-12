@@ -1,0 +1,87 @@
+# Canonical allowlist for CapRover app creation on oci-main.
+#
+# Format: <product> <slot>. A slot of "bare" permits exactly <product>;
+# every other slot permits exactly <product>-<slot>. Blank lines and comments
+# are ignored. This list is deliberately explicit: adding a slot requires the
+# recorded SOP exception/approval path; callers must not mint names.
+#
+# Seeded from the read-only oci-main service inventory on 2026-12-12, with the
+# known stray names intentionally omitted pending separate deletion approval.
+
+bonsai live
+faabzi dev
+faabzi expenses
+faabzi media
+faabzi media-worker
+faabzi live
+faabzi supertokens
+faabzi supertokens-primary
+faabzi supertokens-secondary
+faabzi uat
+grafana bare
+hangman bare
+hermind bare
+momo-supertokens bare
+neuro bare
+pdf bare
+projects-api bare
+prometheus bare
+qwickapps-codesearch-mcp bare
+qwickapps-db-main bare
+qwickapps-db-pool-dev bare
+qwickapps-db-pool-main bare
+qwickapps-documents live
+qwickapps-forge live
+qwickapps-forge stable
+qwickapps-forge uat
+qwickapps-ide live
+qwickapps-ide uat
+qwickapps-llm live
+qwickapps-log-server live
+qwickapps-log-server uat
+qwickapps-mcp live
+qwickapps-mcp stable
+qwickapps-mcp uat
+qwickapps-memories dev
+qwickapps-memories live
+qwickapps-memories stable
+qwickapps-memories uat
+qwickapps-middleware live
+qwickapps-middleware uat
+qwickapps-projects dev
+qwickapps-projects live
+qwickapps-projects uat
+qwickapps-secrets dev
+qwickapps-secrets live
+qwickapps-secrets uat
+qwickapps-voice live
+qwickapps-website bare
+qwickbackups live
+qwickbackups stable
+qwickbrain-node bare
+qwickbrain-server bare
+qwickfm-review bare
+qwickforge-ide bare
+qwickforge-website bare
+qwickmesh-api live
+qwickmesh-supertokens bare
+qwickmesh-website live
+qwickmesh-website stable
+qwickreach dev
+qwickreach live
+qwickreach-web live
+qwickresume live
+qwickresume uat
+qwickwatch main
+qwickwatch uat
+qwickwos bare
+qwickwos-bot bare
+redis bare
+redis lb
+redis sentinel-1
+redis ts
+supertokens bare
+supertokens lb
+supertokens ts
+tang-oci-main bare
+tempo bare

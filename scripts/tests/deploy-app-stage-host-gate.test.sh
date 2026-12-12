@@ -48,6 +48,7 @@ else:
     raise SystemExit('resolve-stage contract step not found')
 " | sed -E \
     -e 's#\.ci-workflows-policy/scripts/stable-host-policy\.sh#'"$ROOT_DIR"'/scripts/stable-host-policy.sh#g' \
+    -e 's#\.ci-workflows-policy/scripts/check-app-name\.sh#'"$ROOT_DIR"'/scripts/check-app-name.sh#g' \
     -e 's/\$\{\{ env\.REGISTRY \}\}/$REGISTRY/g' \
     -e 's/\$\{\{ env\.OWNER \}\}/$OWNER/g' \
     -e 's/\$\{\{ inputs\.app_name \}\}/$IN_APP_NAME/g' \
@@ -137,44 +138,44 @@ echo "== Check 1: stage/host agreement =="
 # is refused everywhere (there is no live CapRover behind it any more).
 
 # RED: build/dev stage pointed at the now-retired oci-dev host.
-IN_STAGE=build IN_APP_NAME=demo IN_CAPROVER_HOST=captain.dev.qwickforge.com \
+IN_STAGE=build IN_APP_NAME=faabzi IN_CAPROVER_HOST=captain.dev.qwickforge.com \
   assert_fails_with "build stage targeting the retired oci-dev host is refused" \
   "stage 'build' must deploy to 'captain.app.qwickforge.com'"
 
 # GREEN: build/dev stage, repointed oci-main host.
-IN_STAGE=build IN_APP_NAME=demo IN_CAPROVER_HOST=captain.app.qwickforge.com \
+IN_STAGE=build IN_APP_NAME=faabzi IN_CAPROVER_HOST=captain.app.qwickforge.com \
   assert_succeeds "build stage targeting the repointed oci-main host succeeds"
 
 # RED: uat stage pointed at oci-dev.
-IN_STAGE=uat IN_APP_NAME=demo IN_CAPROVER_HOST=captain.dev.qwickforge.com \
+IN_STAGE=uat IN_APP_NAME=qwickapps-mcp IN_CAPROVER_HOST=captain.dev.qwickforge.com \
   assert_fails_with "uat stage targeting oci-dev host is refused" \
   "stage 'uat' must deploy to 'captain.app.qwickforge.com'"
 
 # GREEN: uat stage, correct oci-main host.
-IN_STAGE=uat IN_APP_NAME=demo IN_CAPROVER_HOST=captain.app.qwickforge.com \
+IN_STAGE=uat IN_APP_NAME=qwickapps-mcp IN_CAPROVER_HOST=captain.app.qwickforge.com \
   assert_succeeds "uat stage targeting oci-main host succeeds"
 
 # RED: live stage pointed at oci-dev via the caprover_url override (not just
 # caprover_host) -- confirms the override path is checked too.
-IN_STAGE=live IN_APP_NAME=demo IN_CAPROVER_HOST=captain.app.qwickforge.com \
+IN_STAGE=live IN_APP_NAME=qwickapps-mcp IN_CAPROVER_HOST=captain.app.qwickforge.com \
   IN_CAPROVER_URL=https://captain.dev.qwickforge.com \
   assert_fails_with "live stage's caprover_url override to oci-dev is refused" \
   "stage 'live' must deploy to 'captain.app.qwickforge.com'"
 
 # GREEN: live stage, correct oci-main host.
-IN_STAGE=live IN_APP_NAME=demo IN_CAPROVER_HOST=captain.app.qwickforge.com \
+IN_STAGE=live IN_APP_NAME=qwickapps-mcp IN_CAPROVER_HOST=captain.app.qwickforge.com \
   assert_succeeds "live stage targeting oci-main host succeeds"
 
 # RED: ordinary stable slots remain on oci-main, so a non-Forge stable slot
 # may not target the retired oci-dev host.
-IN_STAGE=stable IN_APP_NAME=demo IN_CAPROVER_HOST=captain.dev.qwickforge.com \
-  IN_GATEWAY_STABLE_URL=http://demo-stable.taile324e7.ts.net:8080 \
+IN_STAGE=stable IN_APP_NAME=qwickapps-mcp IN_CAPROVER_HOST=captain.dev.qwickforge.com \
+  IN_GATEWAY_STABLE_URL=http://qwickapps-mcp-stable.taile324e7.ts.net:8080 \
   assert_fails_with "ci-workflows#187: stable stage targeting oci-dev host is refused" \
   "stage 'stable' must deploy to 'captain.app.qwickforge.com'"
 
 # GREEN: stable stage, correct oci-main host.
-IN_STAGE=stable IN_APP_NAME=demo IN_CAPROVER_HOST=captain.app.qwickforge.com \
-  IN_GATEWAY_STABLE_URL=http://demo-stable.taile324e7.ts.net:8080 \
+IN_STAGE=stable IN_APP_NAME=qwickapps-mcp IN_CAPROVER_HOST=captain.app.qwickforge.com \
+  IN_GATEWAY_STABLE_URL=http://qwickapps-mcp-stable.taile324e7.ts.net:8080 \
   assert_succeeds "ci-workflows#187: stable stage targeting oci-main host succeeds"
 
 # infra#41: Forge stable is the explicit placement exception. It must never
@@ -198,11 +199,12 @@ IN_STAGE=stable IN_APP_NAME=qwickapps-forge IN_CAPROVER_HOST=captain.app.qwickfo
   IN_GATEWAY_STABLE_URL=http://qwickapps-forge-stable.taile324e7.ts.net:8080 \
   assert_succeeds "infra#41: Forge stable explicit macmini caprover_url is classified as MACMINI_DEVSERVER"
 
-# The suffix alone is not policy. An unlisted app ending in -forge must retain
-# the default OCI-main stable placement.
+# A syntactically plausible name is insufficient: unknown oci-main slots must
+# fail before a later CapRover job could register them.
 IN_STAGE=stable IN_APP_NAME=example-forge IN_CAPROVER_HOST=captain.app.qwickforge.com \
   IN_GATEWAY_STABLE_URL=http://example-forge-stable.taile324e7.ts.net:8080 \
-  assert_succeeds "unlisted -forge app retains the default OCI-main stable placement"
+  assert_fails_with "unlisted -forge app is refused by the oci-main allowlist" \
+  "not allowlisted for oci-main"
 
 echo ""
 echo "== Check 2: no per-environment build slots =="
@@ -240,7 +242,7 @@ echo "== Check 1: case-insensitive host comparison =="
 # GREEN: mixed-case resolved host must still match the canonical lowercase
 # host -- DNS hostnames are case-insensitive, and the comparison must not
 # reject a caller who happens to pass e.g. Captain.App.QwickForge.Com.
-IN_STAGE=uat IN_APP_NAME=demo IN_CAPROVER_HOST=Captain.App.QwickForge.Com \
+IN_STAGE=uat IN_APP_NAME=qwickapps-mcp IN_CAPROVER_HOST=Captain.App.QwickForge.Com \
   assert_succeeds "mixed-case uat host still matches the canonical oci-main host"
 
 echo ""
