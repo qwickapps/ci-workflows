@@ -256,19 +256,23 @@ jobs:
       - name: Checkout stable-host policy
         uses: actions/checkout@v4
         with:
-          repository: qwickapps/ci-workflows
-          ref: main
+          repository: ${{ job.workflow_repository }}
+          # Keep the policy/library revision atomic with the reusable workflow.
+          # These job.workflow_* properties identify the called workflow rather
+          # than the cross-repository caller associated with the github context.
+          ref: ${{ job.workflow_sha }}
           path: .ci-workflows-policy
           sparse-checkout: |
             config/stable-host-policy.json
             scripts/stable-host-policy.sh
             policy/oci-main-apps.txt
-            scripts/check-app-name.sh
+            scripts/lib/app-allowlist.sh
           sparse-checkout-cone-mode: false
       - name: Resolve canonical stage contract
         id: meta
         run: |
           set -euo pipefail
+          source .ci-workflows-policy/scripts/lib/app-allowlist.sh
 
           # Captured first, before any TS registration/deploy work happens in
           # this run, so the infra#101 verify-ts-lb-target.sh freshness check
@@ -583,7 +587,7 @@ jobs:
           # job can call appDefinitions/register. Forge stable is explicitly
           # placed on macmini-devserver, so it is outside this host policy.
           if [ "$RESOLVED_HOST" = "$CANONICAL_MAIN_HOST" ]; then
-            .ci-workflows-policy/scripts/check-app-name.sh "$TARGET_APP"
+            app_allowlist_check "$TARGET_APP"
           fi
 
           if [ -z "$TARGET_APP_URL" ]; then

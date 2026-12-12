@@ -40,6 +40,12 @@ extract_script() {
 import yaml
 with open('$WORKFLOW') as f:
     doc = yaml.safe_load(f)
+policy_checkout = next(
+    step for step in doc['jobs']['resolve-stage']['steps']
+    if step.get('name') == 'Checkout stable-host policy'
+)
+assert policy_checkout['with']['repository'] == '\${{ job.workflow_repository }}'
+assert policy_checkout['with']['ref'] == '\${{ job.workflow_sha }}'
 for step in doc['jobs']['resolve-stage']['steps']:
     if step.get('name') == 'Resolve canonical stage contract':
         print(step['run'])
@@ -48,7 +54,7 @@ else:
     raise SystemExit('resolve-stage contract step not found')
 " | sed -E \
     -e 's#\.ci-workflows-policy/scripts/stable-host-policy\.sh#'"$ROOT_DIR"'/scripts/stable-host-policy.sh#g' \
-    -e 's#\.ci-workflows-policy/scripts/check-app-name\.sh#'"$ROOT_DIR"'/scripts/check-app-name.sh#g' \
+    -e 's#\.ci-workflows-policy/scripts/lib/app-allowlist\.sh#'"$ROOT_DIR"'/scripts/lib/app-allowlist.sh#g' \
     -e 's/\$\{\{ env\.REGISTRY \}\}/$REGISTRY/g' \
     -e 's/\$\{\{ env\.OWNER \}\}/$OWNER/g' \
     -e 's/\$\{\{ inputs\.app_name \}\}/$IN_APP_NAME/g' \
