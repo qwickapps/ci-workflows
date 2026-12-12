@@ -174,40 +174,6 @@
       "repo": "qwickapps/voice"
     },
     {
-      "hostname": "qwickapps-forge",
-      "platform": "caprover",
-      "app": "srv-captain--qwickapps-forge",
-      "host": "oci-gateway",
-      "role": "load-balancer",
-      "state": {
-        "mode": "persistent",
-        "volume": "/var/lib/tailscale"
-      },
-      "repo": "qwickapps/forge"
-    },
-    {
-      "hostname": "qwickapps-forge-live",
-      "platform": "caprover",
-      "app": "srv-captain--qwickapps-forge-live",
-      "host": "oci-main",
-      "role": "backend",
-      "state": {
-        "mode": "ephemeral"
-      },
-      "repo": "qwickapps/forge"
-    },
-    {
-      "hostname": "qwickapps-forge-uat",
-      "platform": "caprover",
-      "app": "srv-captain--qwickapps-forge-uat",
-      "host": "oci-main",
-      "role": "backend",
-      "state": {
-        "mode": "ephemeral"
-      },
-      "repo": "qwickapps/forge"
-    },
-    {
       "hostname": "qwickapps-ide",
       "platform": "caprover",
       "app": "srv-captain--qwickapps-ide",
