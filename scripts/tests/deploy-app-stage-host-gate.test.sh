@@ -48,7 +48,7 @@ else:
     raise SystemExit('resolve-stage contract step not found')
 " | sed -E \
     -e 's#\.ci-workflows-policy/scripts/stable-host-policy\.sh#'"$ROOT_DIR"'/scripts/stable-host-policy.sh#g' \
-    -e 's#\.ci-workflows-policy/scripts/check-app-name\.sh#'"$ROOT_DIR"'/scripts/check-app-name.sh#g' \
+    -e 's#\.ci-workflows-policy/scripts/lib/app-allowlist\.sh#'"$ROOT_DIR"'/scripts/lib/app-allowlist.sh#g' \
     -e 's/\$\{\{ env\.REGISTRY \}\}/$REGISTRY/g' \
     -e 's/\$\{\{ env\.OWNER \}\}/$OWNER/g' \
     -e 's/\$\{\{ inputs\.app_name \}\}/$IN_APP_NAME/g' \
