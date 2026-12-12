@@ -265,10 +265,42 @@ class CleanupSafetyTests(unittest.TestCase):
 
     def test_paginated_non_array_page_is_rejected(self):
         completed = subprocess.CompletedProcess(["gh"], 0, stdout='[{"number": 1}]\n{"number": 2}\n', stderr="")
-        with mock.patch.object(hygiene.subprocess, "run", return_value=completed):
+        with mock.patch.object(hygiene.shutil, "which", return_value="/usr/bin/gh"), mock.patch.object(hygiene.subprocess, "run", return_value=completed):
             result = hygiene.GitHub().request("repos/example/pulls", paginate=True)
         self.assertFalse(result.ok)
         self.assertIn("non-array page", result.error)
+
+    def test_missing_gh_falls_back_to_authenticated_rest_api(self):
+        class Response:
+            def __init__(self, body, link=""):
+                self.body = body
+                self.headers = {"Link": link}
+            def __enter__(self):
+                return self
+            def __exit__(self, *_args):
+                return False
+            def read(self):
+                return self.body
+
+        responses = [
+            Response(b'[{"number": 1}]', '<https://api.github.com/repos/example/pulls?page=2>; rel="next"'),
+            Response(b'[{"number": 2}]'),
+        ]
+        with mock.patch.object(hygiene.shutil, "which", return_value=None), \
+             mock.patch.dict(hygiene.os.environ, {"GH_TOKEN": "test-token"}, clear=True), \
+             mock.patch.object(hygiene.urllib_request, "urlopen", side_effect=responses) as urlopen:
+            result = hygiene.GitHub().request("repos/example/pulls?per_page=100", paginate=True)
+
+        self.assertTrue(result.ok)
+        self.assertEqual([{"number": 1}, {"number": 2}], result.value)
+        self.assertEqual(2, urlopen.call_count)
+        request = urlopen.call_args_list[0].args[0]
+        self.assertEqual("Bearer test-token", request.get_header("Authorization"))
+
+    def test_workflow_uses_runner_temp_for_each_report(self):
+        workflow = (ROOT / ".github/workflows/org-branch-hygiene.yml").read_text()
+        self.assertIn("${{ runner.temp }}/hygiene-report-${{ github.run_id }}.json", workflow)
+        self.assertNotIn("/tmp/hygiene-report.json", workflow)
 
     def test_positive_path_deletes_exact_ref_only_after_all_checks(self):
         api, record = self.run_candidate()
