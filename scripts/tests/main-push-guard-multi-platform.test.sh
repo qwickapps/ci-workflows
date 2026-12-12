@@ -31,8 +31,6 @@ if len(buildx_steps) != 1:
     errors.append("build-push must set up Docker Buildx exactly once")
 else:
     config = buildx_steps[0].get("with") or {}
-    if config.get("name") != "builder-${{ github.run_id }}":
-        errors.append("Buildx builder name must be scoped to github.run_id")
     if config.get("cleanup") is not True:
         errors.append("Buildx setup must enable cleanup")
 

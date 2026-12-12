@@ -279,7 +279,6 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
         with:
-          name: builder-${{ github.run_id }}
           cleanup: true
 
       - name: Build and push multi-platform Docker image
@@ -328,6 +327,4 @@ jobs:
           done
           echo "Verified ${IMAGE_REF} contains linux/amd64 and linux/arm64"
 
-      - name: Tear down buildx builder
-        if: always()
-        run: docker buildx rm "builder-${{ github.run_id }}" || true
+
