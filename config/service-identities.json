@@ -190,6 +190,18 @@
       "images": ["ghcr.io/qwickapps/img-projects"]
     },
     {
+      "canonical_hostname": "qwickapps-projects-dev",
+      "workload_owner": "projects-platform",
+      "repo": "qwickapps/projects",
+      "platform": "caprover",
+      "app": "srv-captain--qwickapps-projects-dev",
+      "required_host": "oci-main",
+      "role": "backend",
+      "load_balancer": false,
+      "state": {"mode": "ephemeral"},
+      "images": ["ghcr.io/qwickapps/img-projects"]
+    },
+    {
       "canonical_hostname": "qwickapps-projects-uat",
       "workload_owner": "projects-platform",
       "repo": "qwickapps/projects",
