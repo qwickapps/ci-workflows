@@ -14,6 +14,11 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")"/.. && pwd)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
+# Keep the registration-behavior fixture independent from the production
+# oci-main inventory while exercising the same fail-closed allowlist path.
+printf 'slot testapp bare\n' > "$TMP/app-policy.txt"
+export OCI_MAIN_APP_POLICY="$TMP/app-policy.txt"
+
 PASS=0
 FAIL=0
 pass() { printf '[PASS] %s\n' "$1"; PASS=$((PASS + 1)); }

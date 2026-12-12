@@ -42,6 +42,9 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/caprover-api.sh
 source "${SCRIPT_DIR}/lib/caprover-api.sh"
+# shellcheck source=scripts/lib/app-allowlist.sh
+# shellcheck disable=SC1091 # sourced via an absolute path computed at runtime.
+source "${SCRIPT_DIR}/lib/app-allowlist.sh"
 
 APP_NAME=""
 CAPROVER_URL=""
@@ -113,6 +116,9 @@ caprover_populate_curl_args "$CAPROVER_URL" CURL_ARGS
 # didn't specify --has-persistent-data at all.
 echo ""
 echo "Ensuring app exists..."
+if ! app_allowlist_check "$APP_NAME"; then
+  exit 1
+fi
 ENSURE_RESULT=$(caprover_ensure_app "$CAPROVER_URL" "$TOKEN" "$APP_NAME" "${HAS_PERSISTENT_DATA:-false}")
 APP_ALREADY_EXISTS=false
 [ "$ENSURE_RESULT" = "existing" ] && APP_ALREADY_EXISTS=true
