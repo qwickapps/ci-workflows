@@ -3,9 +3,14 @@ set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/resolve-ts-env-vars.sh
+# shellcheck disable=SC1091 # sourced via an absolute path computed at runtime.
 source "$SCRIPT_DIR/lib/resolve-ts-env-vars.sh"
 # shellcheck source=lib/ghcr-token-select.sh
+# shellcheck disable=SC1091 # sourced via an absolute path computed at runtime.
 source "$SCRIPT_DIR/lib/ghcr-token-select.sh"
+# shellcheck source=lib/app-allowlist.sh
+# shellcheck disable=SC1091 # sourced via an absolute path computed at runtime.
+source "$SCRIPT_DIR/lib/app-allowlist.sh"
 
 # Setup QwickWay Route Script
 # Provisions a QwickWay gateway app on a CapRover instance (route.qwickforge.com).
@@ -79,7 +84,7 @@ caprover_api_call() {
   local retry_delay="${CAPROVER_API_INITIAL_RETRY_DELAY:-10}"
   local attempt=1
 
-  while [ $attempt -le $max_retries ]; do
+  while [ "$attempt" -le "$max_retries" ]; do
     echo "  Attempt $attempt/$max_retries: $description" >&2
 
     # Execute curl command and capture response
@@ -94,18 +99,18 @@ caprover_api_call() {
     fi
 
     if [ -n "$retry_reason" ]; then
-      if [ $attempt -lt $max_retries ]; then
+      if [ "$attempt" -lt "$max_retries" ]; then
         if [ "$retry_reason" = "busy" ]; then
           echo "  CapRover is busy with another operation" >&2
         else
           echo "  CapRover returned status 1112 (authentication failed) -- this can be a transient upstream registry timeout misreported as an auth failure; retrying" >&2
         fi
         echo "  Waiting ${retry_delay}s before retry..." >&2
-        sleep $retry_delay
+        sleep "$retry_delay"
 
         # Exponential backoff: double the delay for next retry (max 60s)
         retry_delay=$((retry_delay * 2))
-        if [ $retry_delay -gt 60 ]; then
+        if [ "$retry_delay" -gt 60 ]; then
           retry_delay=60
         fi
 
@@ -345,6 +350,9 @@ echo "  Authenticated"
 # Step 2: Register gateway app (idempotent - handles already exists)
 echo ""
 echo "Registering gateway app..."
+if ! app_allowlist_check "$GATEWAY_APP_NAME"; then
+  exit 1
+fi
 CREATE_RESPONSE=$(curl -s -k -X POST "$ROUTE_CAPROVER_URL/api/v2/user/apps/appDefinitions/register" \
   -H "Content-Type: application/json" \
   -H "x-captain-auth: $TOKEN" \
@@ -790,7 +798,7 @@ else
   # Apps are served at <app-name>.<root-domain>.
   CAPROVER_HOST=$(echo "$ROUTE_CAPROVER_URL" | sed 's|https://||' | sed 's|http://||' | sed 's|/||g')
   # Remove the "captain." prefix to get the root domain
-  ROOT_DOMAIN=$(echo "$CAPROVER_HOST" | sed 's/^captain\.//')
+  ROOT_DOMAIN="${CAPROVER_HOST#captain.}"
   GATEWAY_BASE_URL="https://$GATEWAY_APP_NAME.$ROOT_DOMAIN"
 fi
 
@@ -807,7 +815,7 @@ LAST_REACHABLE_STATUS=""
 echo "  Health URL: $GATEWAY_HEALTH_URL"
 echo "  Waiting up to ${MAX_WAIT}s for container to start..."
 
-while [ $ELAPSED -lt $MAX_WAIT ]; do
+while [ "$ELAPSED" -lt "$MAX_WAIT" ]; do
   # Follow redirects (-L) and accept any 2xx or 3xx as healthy.
   # QwickWay may redirect /gateway/health depending on its configuration.
   #
@@ -819,7 +827,7 @@ while [ $ELAPSED -lt $MAX_WAIT ]; do
   # 36736130865, curl exit 16 CURLE_HTTP2, zero retries).
   HTTP_STATUS=$(curl -s -L -o /dev/null -w "%{http_code}" --max-time 10 "$GATEWAY_HEALTH_URL" 2>/dev/null) || true
   CURL_EXIT=$?
-  if [ $CURL_EXIT -ne 0 ]; then
+  if [ "$CURL_EXIT" -ne 0 ]; then
     HTTP_STATUS="000"
   fi
 
@@ -833,7 +841,7 @@ while [ $ELAPSED -lt $MAX_WAIT ]; do
   fi
 
   echo "  HTTP $HTTP_STATUS - waiting ${WAIT_INTERVAL}s (${ELAPSED}s elapsed)..."
-  sleep $WAIT_INTERVAL
+  sleep "$WAIT_INTERVAL"
   ELAPSED=$((ELAPSED + WAIT_INTERVAL))
 done
 

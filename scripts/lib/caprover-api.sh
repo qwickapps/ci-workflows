@@ -6,6 +6,11 @@
 
 set -euo pipefail
 
+CAPROVER_API_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=scripts/lib/app-allowlist.sh
+# shellcheck disable=SC1091 # sourced via an absolute path computed at runtime.
+source "${CAPROVER_API_LIB_DIR}/app-allowlist.sh"
+
 caprover_require_bin() {
   local bin="$1"
   if ! command -v "$bin" >/dev/null 2>&1; then
@@ -438,6 +443,10 @@ caprover_ensure_app() {
   local curl_args=()
 
   caprover_populate_curl_args "$caprover_url" curl_args
+
+  if ! app_allowlist_check "$app_name"; then
+    return 1
+  fi
 
   local response
   # t_d093182d root cause: this was a bare curl with no --max-time and no
