@@ -418,8 +418,8 @@ layers consume it in `deploy-app.yml`'s `deploy-caprover` job:
 
 ### CapRover hosts covered
 
-Both new steps pass every registered CapRover host explicitly:
-`oci-gateway`, `oci-main`, and `server1-qwickforge`. This is intentional:
+Both new steps pass every active CapRover host explicitly:
+`oci-gateway` and `oci-main`. This is intentional:
 a claimant on a different host is the incident shape this guard prevents.
 If any of those SSH reads is unreachable or cannot return Docker service
 state, the deploy is denied before mutation; coverage is never silently
