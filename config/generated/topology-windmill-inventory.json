@@ -37,6 +37,17 @@
       "repo": "qwickapps/secrets"
     },
     {
+      "hostname": "qwickapps-secrets-build",
+      "platform": "caprover",
+      "app": "srv-captain--qwickapps-secrets-dev",
+      "host": "oci-main",
+      "role": "backend",
+      "state": {
+        "mode": "ephemeral"
+      },
+      "repo": "qwickapps/secrets"
+    },
+    {
       "hostname": "qwickapps-secrets-uat",
       "platform": "caprover",
       "app": "srv-captain--qwickapps-secrets-uat",
@@ -50,7 +61,7 @@
     {
       "hostname": "qwickapps-memories",
       "platform": "caprover",
-      "app": "qwickapps-memories-canonical",
+      "app": "qwickapps-memories",
       "host": "oci-gateway",
       "role": "load-balancer",
       "state": {
@@ -63,6 +74,39 @@
       "hostname": "qwickapps-memories-live",
       "platform": "caprover",
       "app": "srv-captain--qwickapps-memories-live",
+      "host": "oci-main",
+      "role": "backend",
+      "state": {
+        "mode": "ephemeral"
+      },
+      "repo": "qwickapps/memories"
+    },
+    {
+      "hostname": "qwickapps-memories-build",
+      "platform": "caprover",
+      "app": "srv-captain--qwickapps-memories-dev",
+      "host": "oci-main",
+      "role": "backend",
+      "state": {
+        "mode": "ephemeral"
+      },
+      "repo": "qwickapps/memories"
+    },
+    {
+      "hostname": "qwickapps-memories-dev",
+      "platform": "caprover",
+      "app": "srv-captain--qwickapps-memories-dev",
+      "host": "oci-main",
+      "role": "backend",
+      "state": {
+        "mode": "ephemeral"
+      },
+      "repo": "qwickapps/memories"
+    },
+    {
+      "hostname": "qwickapps-memories-uat",
+      "platform": "caprover",
+      "app": "srv-captain--qwickapps-memories-uat",
       "host": "oci-main",
       "role": "backend",
       "state": {
@@ -107,7 +151,7 @@
     {
       "hostname": "qwickapps-projects",
       "platform": "caprover",
-      "app": "srv-captain--qwickapps-projects",
+      "app": "qwickapps-projects-p",
       "host": "oci-gateway",
       "role": "load-balancer",
       "state": {
@@ -120,6 +164,17 @@
       "hostname": "qwickapps-projects-live",
       "platform": "caprover",
       "app": "srv-captain--qwickapps-projects-live",
+      "host": "oci-main",
+      "role": "backend",
+      "state": {
+        "mode": "ephemeral"
+      },
+      "repo": "qwickapps/projects"
+    },
+    {
+      "hostname": "qwickapps-projects-dev",
+      "platform": "caprover",
+      "app": "srv-captain--qwickapps-projects-dev",
       "host": "oci-main",
       "role": "backend",
       "state": {
@@ -153,7 +208,7 @@
     {
       "hostname": "qwickapps-voice",
       "platform": "caprover",
-      "app": "srv-captain--qwickapps-voice",
+      "app": "qwickapps-voice-p",
       "host": "oci-gateway",
       "role": "load-balancer",
       "state": {
@@ -257,7 +312,7 @@
     {
       "hostname": "qwickapps-llm",
       "platform": "caprover",
-      "app": "srv-captain--qwickapps-llm",
+      "app": "qwickapps-llm-p",
       "host": "oci-gateway",
       "role": "load-balancer",
       "state": {
