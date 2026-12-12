@@ -88,6 +88,7 @@ def caprover_host_for_endpoint(raw_url: str) -> str:
     hosts = {
         "route.qwickforge.com": "oci-gateway",
         "app.qwickforge.com": "oci-main",
+        "captain.app.qwickforge.com": "oci-main",
         "oci-gateway": "oci-gateway",
         "oci-main": "oci-main",
     }
