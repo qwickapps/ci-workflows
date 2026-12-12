@@ -64,3 +64,10 @@ def test_verification_failure_fails_closed_as_400_without_rollback() -> None:
     verification_body = block[verification:]
     assert "verification failed closed (400)" in verification_body
     assert "topology-rollback.py" not in verification_body
+
+
+def test_workflow_queries_only_active_caprover_claimant_hosts() -> None:
+    """Pre- and post-deploy reads cover active hosts, never retired server1."""
+    text = WORKFLOW.read_text(encoding="utf-8")
+    assert text.count("--caprover-hosts oci-gateway oci-main") == 2
+    assert "--caprover-hosts oci-gateway oci-main server1-qwickforge" not in text
