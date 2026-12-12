@@ -131,10 +131,15 @@ jobs:
           git config --global --unset-all 'http.https://github.com/.extraheader' 2>/dev/null || true
           if command -v jq >/dev/null 2>&1 && [ -f "$HOME/.docker/config.json" ]; then
             tmp="$(mktemp)"
-            jq 'del(.credsStore) | del(.credstore) | del(.credHelpers)' "$HOME/.docker/config.json" > "$tmp" 2>/dev/null \
-              && mv "$tmp" "$HOME/.docker/config.json" || rm -f "$tmp"
+            if jq 'del(.credsStore) | del(.credstore) | del(.credHelpers)' "$HOME/.docker/config.json" > "$tmp" 2>/dev/null; then
+              mv "$tmp" "$HOME/.docker/config.json"
+            else
+              rm -f "$tmp"
+            fi
           fi
-          command -v pnpm >/dev/null 2>&1 && pnpm store prune >/dev/null 2>&1 || true
+          if command -v pnpm >/dev/null 2>&1; then
+            pnpm store prune >/dev/null 2>&1 || true
+          fi
           echo "runner hygiene complete"
 
       - uses: actions/checkout@v4
@@ -210,10 +215,15 @@ jobs:
           git config --global --unset-all 'http.https://github.com/.extraheader' 2>/dev/null || true
           if command -v jq >/dev/null 2>&1 && [ -f "$HOME/.docker/config.json" ]; then
             tmp="$(mktemp)"
-            jq 'del(.credsStore) | del(.credstore) | del(.credHelpers)' "$HOME/.docker/config.json" > "$tmp" 2>/dev/null \
-              && mv "$tmp" "$HOME/.docker/config.json" || rm -f "$tmp"
+            if jq 'del(.credsStore) | del(.credstore) | del(.credHelpers)' "$HOME/.docker/config.json" > "$tmp" 2>/dev/null; then
+              mv "$tmp" "$HOME/.docker/config.json"
+            else
+              rm -f "$tmp"
+            fi
           fi
-          command -v pnpm >/dev/null 2>&1 && pnpm store prune >/dev/null 2>&1 || true
+          if command -v pnpm >/dev/null 2>&1; then
+            pnpm store prune >/dev/null 2>&1 || true
+          fi
           echo "runner hygiene complete"
 
       - name: Checkout code
