@@ -17,7 +17,8 @@ require() {
 
 require '--result-json-out "$RESULT_JSON"' 'preflight writes structured result'
 require 'REGISTRY_APP="$(python3 -c' 'workflow resolves canonical registry app from hostname'
-require '--app "$REGISTRY_APP"' 'static admission uses canonical registry app'
+require '--caprover-url "$CP_TARGET"' 'static admission validates the parsed CapRover endpoint'
+require '--app "${{ needs.resolve-stage.outputs.target_app }}"' 'static admission uses the logical CapRover target app'
 require '--registry-app "$REGISTRY_APP"' 'live preflight validates canonical registry app'
 require 'DEPLOYED_SERVICE="srv-captain--${{ needs.resolve-stage.outputs.target_app }}"' 'workflow maps target app to Swarm service identity'
 require '--app "$DEPLOYED_SERVICE"' 'live preflight excludes deployed service'
@@ -58,10 +59,11 @@ import sys
 
 root = Path(sys.argv[1])
 workflow = (root / ".github/workflows/deploy-app.yml").read_text(encoding="utf-8")
-stage_target_app = "qwickapps-mcp-live"
-registry_app = "qwickapps-mcp"
+stage_target_app = "qwickapps-secrets-live"
+registry_app = "srv-captain--qwickapps-secrets-live"
 assert stage_target_app != registry_app
-assert workflow.count('--app "$REGISTRY_APP"') == 1
+assert workflow.count('--caprover-url "$CP_TARGET"') == 2
+assert workflow.count('--app "${{ needs.resolve-stage.outputs.target_app }}"') == 2
 assert workflow.count('--registry-app "$REGISTRY_APP"') == 2
 assert workflow.count('DEPLOYED_SERVICE="srv-captain--${{ needs.resolve-stage.outputs.target_app }}"') == 2
 assert workflow.count('--app "$DEPLOYED_SERVICE"') == 2
@@ -69,23 +71,23 @@ assert '--new-claimant-app "$DEPLOYED_SERVICE"' in workflow
 subprocess.run([
     "python3", str(root / "scripts/topology-admission.py"),
     "--registry", str(root / "config/service-identities.json"),
-    "--host", "oci-gateway", "--platform", "caprover",
-    "--app", registry_app, "--hostname", "qwickapps-mcp",
-    "--image-ref", "ghcr.io/qwickapps/qwickway:latest",
+    "--caprover-url", "https://captain.app.qwickforge.com", "--platform", "caprover",
+    "--app", stage_target_app, "--hostname", "qwickapps-secrets-live",
+    "--image-ref", "ghcr.io/qwickapps/img-secrets:live",
 ], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 bad = subprocess.run([
     "python3", str(root / "scripts/topology-admission.py"),
     "--registry", str(root / "config/service-identities.json"),
-    "--host", "oci-gateway", "--platform", "caprover",
-    "--app", stage_target_app, "--hostname", "qwickapps-mcp",
-    "--image-ref", "ghcr.io/qwickapps/qwickway:latest",
+    "--caprover-url", "https://captain.app.qwickforge.com", "--platform", "caprover",
+    "--app", registry_app, "--hostname", "qwickapps-secrets-live",
+    "--image-ref", "ghcr.io/qwickapps/img-secrets:live",
 ], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 assert bad.returncode == 2
 PY
 then
-  pass 'stage-derived app is mapped to committed canonical registry identity'
+  pass 'logical target app is admitted through endpoint mode and Docker identity is rejected'
 else
-  fail 'stage-derived app is mapped to committed canonical registry identity'
+  fail 'logical target app is admitted through endpoint mode and Docker identity is rejected'
 fi
 
 echo "Tests: $PASS passed, $FAIL failed"
