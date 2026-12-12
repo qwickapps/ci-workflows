@@ -10,11 +10,14 @@ import fnmatch
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib import error as urllib_error
+from urllib import request as urllib_request
 from urllib.parse import quote
 
 
@@ -28,6 +31,9 @@ class Result:
 
 class GitHub:
     def request(self, endpoint, method="GET", paginate=False):
+        if shutil.which("gh") is None:
+            return self._request_http(endpoint, method=method, paginate=paginate)
+
         args = ["gh", "api", endpoint]
         if method != "GET":
             args.extend(["-X", method])
@@ -60,6 +66,58 @@ class GitHub:
             return Result(True, json.loads(text))
         except json.JSONDecodeError as exc:
             return Result(False, error=f"invalid GitHub API JSON: {exc}")
+
+    def _request_http(self, endpoint, method="GET", paginate=False):
+        """Use the GitHub REST API directly when the runner lacks gh."""
+        token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+        if not token:
+            return Result(False, error="GH_TOKEN or GITHUB_TOKEN is required when gh is unavailable")
+
+        url = f"https://api.github.com/{endpoint.lstrip('/')}"
+        values = []
+        while url:
+            request = urllib_request.Request(
+                url,
+                method=method,
+                headers={
+                    "Accept": "application/vnd.github+json",
+                    "Authorization": f"Bearer {token}",
+                    "X-GitHub-Api-Version": "2022-11-28",
+                    "User-Agent": "qwickapps-org-branch-hygiene",
+                },
+            )
+            try:
+                with urllib_request.urlopen(request, timeout=30) as response:
+                    text = response.read().decode("utf-8").strip()
+                    links = response.headers.get("Link", "")
+            except urllib_error.HTTPError as exc:
+                message = exc.read().decode("utf-8", errors="replace").strip()
+                return Result(False, error=f"HTTP {exc.code}: {message}", not_found=exc.code == 404)
+            except (urllib_error.URLError, OSError) as exc:
+                return Result(False, error=f"GitHub API request failed: {exc}")
+
+            if not text:
+                item = None
+            else:
+                try:
+                    item = json.loads(text)
+                except json.JSONDecodeError as exc:
+                    return Result(False, error=f"invalid GitHub API JSON: {exc}")
+
+            if not paginate:
+                return Result(True, item)
+            if not isinstance(item, list):
+                return Result(False, error="paginated GitHub API response contains a non-array page")
+            values.extend(item)
+            next_url = ""
+            for entry in links.split(","):
+                match = re.match(r'\s*<([^>]+)>;\s*rel="next"\s*$', entry)
+                if match:
+                    next_url = match.group(1)
+                    break
+            url = next_url
+
+        return Result(True, values)
 
 
 def endpoint_ref(branch):
