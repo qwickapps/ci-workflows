@@ -326,5 +326,3 @@ jobs:
             fi
           done
           echo "Verified ${IMAGE_REF} contains linux/amd64 and linux/arm64"
-
-
