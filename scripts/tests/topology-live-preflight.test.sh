@@ -62,6 +62,10 @@ for a in "$@"; do
 done
 cmd="${*: -1}"
 
+if [[ -n "${SSH_HOST_LOG:-}" ]]; then
+  printf '%s\n' "$host" >> "$SSH_HOST_LOG"
+fi
+
 case "$FAKE_SWARM_SCENARIO" in
   conflict)
     if [[ "$host" == "oci-gateway" ]]; then
@@ -257,10 +261,28 @@ JSON
 
 PREFLIGHT=(python3 "$ROOT/scripts/topology-live-preflight.py" --registry "$PRE"
   --hostname qwickapps-mcp --app srv-captain--qwickapps-mcp --target-host oci-gateway
-  --caprover-hosts oci-gateway oci-main server1-qwickforge --ts-api-key dummy --coolify-token dummy)
+  --ts-api-key dummy --coolify-token dummy)
 PREFLIGHT_BARE_APP=(python3 "$ROOT/scripts/topology-live-preflight.py" --registry "$PRE"
   --hostname qwickapps-mcp --app qwickapps-mcp --target-host oci-gateway
-  --caprover-hosts oci-gateway oci-main server1-qwickforge --ts-api-key dummy --coolify-token dummy)
+  --ts-api-key dummy --coolify-token dummy)
+
+echo "== default claimant set queries every active host and never retired server1 =="
+start_mock clean 18899
+SSH_LOG="$TMP/ssh-hosts.log"
+PATH="$TMP:$PATH" FAKE_SWARM_SCENARIO=clean SSH_HOST_LOG="$SSH_LOG" "${PREFLIGHT[@]}" --tailscale-base-url "http://127.0.0.1:18899" --coolify-base-url "http://127.0.0.1:18899" \
+  && { echo "PASS active claimant set admitted"; pass=$((pass+1)); } \
+  || { echo "FAIL expected pass: active claimant set"; fail=$((fail+1)); }
+if python3 - "$SSH_LOG" <<'PY'
+import sys
+hosts = set(open(sys.argv[1], encoding="utf-8").read().splitlines())
+assert hosts == {"oci-gateway", "oci-main"}, hosts
+PY
+then
+  echo "PASS retired server1 was not queried while active hosts were checked"; pass=$((pass+1))
+else
+  echo "FAIL retired server1 query exclusion"; fail=$((fail+1))
+fi
+kill "$MOCK_PID" 2>/dev/null; wait "$MOCK_PID" 2>/dev/null || true
 
 echo "== bare workflow app matches the target CapRover Docker service => admit =="
 start_mock clean 18900
@@ -352,7 +374,7 @@ echo "== missing Coolify token => fail closed (deny), never skip the 3rd source 
 start_mock clean 18906
 PATH="$TMP:$PATH" FAKE_SWARM_SCENARIO=clean python3 "$ROOT/scripts/topology-live-preflight.py" --registry "$PRE" \
   --hostname qwickapps-mcp --app srv-captain--qwickapps-mcp --target-host oci-gateway \
-  --caprover-hosts oci-gateway oci-main server1-qwickforge --ts-api-key dummy --tailscale-base-url "http://127.0.0.1:18906" \
+  --caprover-hosts oci-gateway oci-main --ts-api-key dummy --tailscale-base-url "http://127.0.0.1:18906" \
   --coolify-base-url "http://127.0.0.1:18906" \
   && { echo "FAIL expected deny: no coolify token"; fail=$((fail+1)); } \
   || { echo "PASS denied no coolify token (fail-closed)"; pass=$((pass+1)); }
@@ -369,7 +391,7 @@ echo "== stage-derived app differs from registry app => deny before reading live
 start_mock clean 18908
 PATH="$TMP:$PATH" FAKE_SWARM_SCENARIO=clean python3 "$ROOT/scripts/topology-live-preflight.py" --registry "$PRE" \
   --hostname qwickapps-mcp --app qwickapps-mcp-live --target-host oci-gateway \
-  --caprover-hosts oci-gateway oci-main server1-qwickforge --ts-api-key dummy --tailscale-base-url "http://127.0.0.1:18908" \
+  --caprover-hosts oci-gateway oci-main --ts-api-key dummy --tailscale-base-url "http://127.0.0.1:18908" \
   --coolify-token dummy --coolify-base-url "http://127.0.0.1:18908" \
   && { echo "FAIL expected deny: registry app mismatch"; fail=$((fail+1)); } \
   || { echo "PASS denied registry app mismatch"; pass=$((pass+1)); }
@@ -380,7 +402,7 @@ start_mock clean 18909
 STAGE_STATE="$TMP/stage-state.json"
 PATH="$TMP:$PATH" FAKE_SWARM_SCENARIO=stage_slot python3 "$ROOT/scripts/topology-live-preflight.py" --registry "$PRE" \
   --hostname qwickapps-mcp --app srv-captain--qwickapps-mcp-live --registry-app srv-captain--qwickapps-mcp --target-host oci-gateway \
-  --caprover-hosts oci-gateway oci-main server1-qwickforge --ts-api-key dummy --coolify-token dummy \
+  --caprover-hosts oci-gateway oci-main --ts-api-key dummy --coolify-token dummy \
   --tailscale-base-url "http://127.0.0.1:18909" --coolify-base-url "http://127.0.0.1:18909" --pre-mutation-state-out "$STAGE_STATE" \
   && { echo "PASS stage slot redeploy admitted"; pass=$((pass+1)); } \
   || { echo "FAIL expected pass: stage slot redeploy admitted"; fail=$((fail+1)); }
@@ -399,7 +421,7 @@ echo "== post-mutation conflict preserves target slot for rollback =="
 start_mock clean 18910
 PATH="$TMP:$PATH" FAKE_SWARM_SCENARIO=stage_slot_conflict python3 "$ROOT/scripts/topology-live-preflight.py" --registry "$PRE" \
   --hostname qwickapps-mcp --app srv-captain--qwickapps-mcp-live --registry-app srv-captain--qwickapps-mcp --target-host oci-gateway \
-  --caprover-hosts oci-gateway oci-main server1-qwickforge --ts-api-key dummy --coolify-token dummy \
+  --caprover-hosts oci-gateway oci-main --ts-api-key dummy --coolify-token dummy \
   --tailscale-base-url "http://127.0.0.1:18910" --coolify-base-url "http://127.0.0.1:18910" \
   && { echo "FAIL expected deny: post-mutation competing claimant"; fail=$((fail+1)); } \
   || { echo "PASS denied post-mutation competing claimant"; pass=$((pass+1)); }

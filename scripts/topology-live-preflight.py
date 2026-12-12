@@ -6,7 +6,7 @@ second, independent layer that reads REAL, live infrastructure state at
 deploy time:
 
   1. docker swarm service state on every registered CapRover host, over SSH
-     (oci-gateway, oci-main, server1-qwickforge) -- including hand-made
+     (oci-gateway, oci-main) -- including hand-made
      swarm services that are NOT CapRover-managed apps (the 2026-10-08
      finding: qwickapps-mcp-gateway-canary-20261003).
   2. Tailscale device state via the tailnet API -- online devices claiming
@@ -57,7 +57,10 @@ def _load_topology_admission_module():
 
 ta = _load_topology_admission_module()
 
-DEFAULT_CAPROVER_HOSTS = ["oci-gateway", "oci-main", "server1-qwickforge"]
+# server1-qwickforge was deliberately decommissioned on 2026-09-29. It is not
+# a live claimant source: querying it would create a false 503/DENY without
+# adding deployment-safety coverage.
+DEFAULT_CAPROVER_HOSTS = ["oci-gateway", "oci-main"]
 SSH_USER = "ubuntu"
 SSH_JUMP = {
     # host -> jump host, if the host is not directly reachable from the
