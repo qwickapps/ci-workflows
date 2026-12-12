@@ -11,7 +11,7 @@ import json
 import re
 import sys
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_REGISTRY = ROOT / "config" / "service-identities.json"
@@ -64,16 +64,25 @@ def caprover_host_for_endpoint(raw_url: str) -> str:
 
     Substring matching would accept hostile lookalikes such as
     ``route.qwickforge.com.attacker.example`` or userinfo/path variants.
-    Parse first, then admit only the exact HTTPS authority with no port,
-    credentials, query, fragment, or non-root path.
+    Parse first, normalize the HTTPS authority, then admit only an exact
+    allowlisted endpoint with no credentials, query, fragment, or non-root
+    path.  An explicit default HTTPS port is canonicalized away; every other
+    port is rejected.
     """
+    if not isinstance(raw_url, str) or not raw_url or raw_url != raw_url.strip():
+        fail("CapRover endpoint must be a non-empty URL without surrounding whitespace")
     try:
-        parsed = urlsplit(raw_url)
-    except ValueError as exc:
+        parsed = urlparse(raw_url)
+    except (TypeError, ValueError) as exc:
         fail(f"invalid CapRover endpoint: {exc}")
         return ""  # pragma: no cover - fail exits
-    if parsed.scheme.lower() != "https":
+    scheme = parsed.scheme.lower()
+    if scheme != "https":
         fail("CapRover endpoint must use https")
+    hostname_value = parsed.hostname
+    if not parsed.netloc or hostname_value is None:
+        fail("CapRover endpoint must contain a hostname")
+    assert hostname_value is not None
     if parsed.username is not None or parsed.password is not None:
         fail("CapRover endpoint must not contain userinfo")
     try:
@@ -81,21 +90,22 @@ def caprover_host_for_endpoint(raw_url: str) -> str:
     except ValueError as exc:
         fail(f"invalid CapRover endpoint port: {exc}")
         return ""  # pragma: no cover - fail exits
-    if port is not None:
-        fail("CapRover endpoint must not specify a port")
-    if parsed.path not in ("", "/") or parsed.query or parsed.fragment:
+    if port not in (None, 443):
+        fail("CapRover endpoint must not specify a non-default port")
+    if parsed.path not in ("", "/") or parsed.params or parsed.query or parsed.fragment:
         fail("CapRover endpoint must not contain path, query, or fragment")
+    hostname = hostname_value.lower().removesuffix(".")
+    canonical_url = f"{scheme}://{hostname}"
     hosts = {
-        "route.qwickforge.com": "oci-gateway",
-        "app.qwickforge.com": "oci-main",
-        "captain.app.qwickforge.com": "oci-main",
-        "oci-gateway": "oci-gateway",
-        "oci-main": "oci-main",
+        "https://route.qwickforge.com": "oci-gateway",
+        "https://app.qwickforge.com": "oci-main",
+        "https://captain.app.qwickforge.com": "oci-main",
+        "https://oci-gateway": "oci-gateway",
+        "https://oci-main": "oci-main",
     }
-    hostname = (parsed.hostname or "").lower()
-    if hostname not in hosts:
+    if canonical_url not in hosts:
         fail(f"unmapped CapRover endpoint {raw_url!r}")
-    return hosts[hostname]
+    return hosts[canonical_url]
 
 
 def deployment_app(entry: dict) -> str:
