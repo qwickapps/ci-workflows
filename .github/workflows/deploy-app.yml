@@ -264,6 +264,7 @@ jobs:
             scripts/stable-host-policy.sh
             policy/oci-main-apps.txt
             scripts/check-app-name.sh
+            scripts/lib/app-allowlist.sh
           sparse-checkout-cone-mode: false
       - name: Resolve canonical stage contract
         id: meta
