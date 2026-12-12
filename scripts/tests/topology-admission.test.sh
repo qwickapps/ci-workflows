@@ -12,6 +12,14 @@ expect_deny "unmerged source" "${ADMIT[@]}" --host oci-gateway --platform caprov
 expect_deny "direct untraceable deploy" "${ADMIT[@]}" --host oci-gateway --platform caprover --app qwickapps-mcp --hostname qwickapps-mcp --image-ref ghcr.io/qwickapps/qwickway:latest --production --source-merged true
 expect_deny "attempted canonical rename" "${ADMIT[@]}" --host oci-gateway --platform caprover --app qwickapps-mcp-gateway-retired --hostname qwickapps-mcp --image-ref ghcr.io/qwickapps/qwickway:latest --production --source-sha 0123456789012345678901234567890123456789 --source-merged true
 expect_pass "canonical owner logical app" "${ADMIT[@]}" --caprover-url https://route.qwickforge.com --platform caprover --app qwickapps-mcp --hostname qwickapps-mcp --image-ref ghcr.io/qwickapps/qwickway:latest --production --source-sha 0123456789012345678901234567890123456789 --source-merged true
+success_output="$("${ADMIT[@]}" --caprover-url https://route.qwickforge.com --platform caprover --app qwickapps-mcp --hostname qwickapps-mcp --image-ref ghcr.io/qwickapps/qwickway:latest --production --source-sha 0123456789012345678901234567890123456789 --source-merged true)"
+if [[ "$success_output" == "TOPOLOGY ADMISSION PASSED: qwickapps-mcp -> oci-gateway/caprover/qwickapps-mcp" ]]; then
+  echo "PASS endpoint success output records resolved host"
+  pass=$((pass+1))
+else
+  echo "FAIL endpoint success output: $success_output"
+  fail=$((fail+1))
+fi
 expect_deny "Docker service app identifier is not a caller app" "${ADMIT[@]}" --caprover-url https://route.qwickforge.com --platform caprover --app srv-captain--qwickapps-mcp --hostname qwickapps-mcp --image-ref ghcr.io/qwickapps/qwickway:latest --production --source-sha 0123456789012345678901234567890123456789 --source-merged true
 # This is the exact target resolve-stage emits for app_name=qwickapps-secrets,
 # stage=live: TARGET_APP="${APP_NAME}-live". Exercise admission with that

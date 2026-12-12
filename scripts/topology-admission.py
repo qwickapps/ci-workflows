@@ -173,7 +173,7 @@ def main() -> None:
             fail("production deploy lacks a full git SHA; direct/tar source is forbidden")
         if args.source_merged != "true":
             fail("production source SHA is not proven reachable from the default branch")
-    print("TOPOLOGY ADMISSION PASSED: %s -> %s/%s/%s" % (hostname, args.host, args.platform, args.app))
+    print("TOPOLOGY ADMISSION PASSED: %s -> %s/%s/%s" % (hostname, host, args.platform, args.app))
 
 if __name__ == "__main__":
     main()
