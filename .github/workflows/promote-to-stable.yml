@@ -172,6 +172,9 @@ jobs:
           sparse-checkout: |
             config/stable-host-policy.json
             scripts/stable-host-policy.sh
+            policy/oci-main-apps.txt
+            scripts/check-app-name.sh
+            scripts/lib/app-allowlist.sh
           sparse-checkout-cone-mode: false
 
       - name: Set up Docker Buildx
@@ -379,6 +382,14 @@ jobs:
             | grep -o "\"appName\":\"${STABLE_APP}\"" || true)
 
           if [ -z "$EXISTS" ]; then
+            # Refuse unallowlisted app names before registering a new slot on
+            # oci-main. dev promotions resolve to OCI_DEV_CAPROVER_URL, a
+            # separate host outside this policy's scope (same exception as
+            # deploy-app.yml's forge-stable/macmini-devserver case), so the
+            # guard only runs when the resolved target is oci-main.
+            if [ "$CAPROVER_URL" = "${{ secrets.OCI_MAIN_CAPROVER_URL }}" ]; then
+              .ci-workflows-policy/scripts/check-app-name.sh "$STABLE_APP"
+            fi
             echo "Creating stable app slot '${STABLE_APP}' on CapRover..."
             curl -sf -X POST "${CAPROVER_URL}/api/v2/user/apps/appDefinitions/register" \
               -H "Content-Type: application/json" \
