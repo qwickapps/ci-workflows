@@ -6,6 +6,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/lib/resolve-ts-env-vars.sh"
 # shellcheck source=lib/ghcr-token-select.sh
 source "$SCRIPT_DIR/lib/ghcr-token-select.sh"
+# shellcheck source=lib/app-allowlist.sh
+# shellcheck disable=SC1091 # sourced via an absolute path computed at runtime.
+source "$SCRIPT_DIR/lib/app-allowlist.sh"
 
 # Setup QwickWay Route Script
 # Provisions a QwickWay gateway app on a CapRover instance (route.qwickforge.com).
@@ -345,6 +348,10 @@ echo "  Authenticated"
 # Step 2: Register gateway app (idempotent - handles already exists)
 echo ""
 echo "Registering gateway app..."
+if ! app_allowlist_check "$GATEWAY_APP_NAME"; then
+  echo "ERROR: App name '$GATEWAY_APP_NAME' is not in the allowlist. Aborting." >&2
+  exit 1
+fi
 CREATE_RESPONSE=$(curl -s -k -X POST "$ROUTE_CAPROVER_URL/api/v2/user/apps/appDefinitions/register" \
   -H "Content-Type: application/json" \
   -H "x-captain-auth: $TOKEN" \
