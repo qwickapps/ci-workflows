@@ -15,6 +15,9 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/caprover-api.sh
 source "${SCRIPT_DIR}/lib/caprover-api.sh"
+# shellcheck source=scripts/lib/app-allowlist.sh
+# shellcheck disable=SC1091 # sourced via an absolute path computed at runtime.
+source "${SCRIPT_DIR}/lib/app-allowlist.sh"
 
 usage() {
   cat >&2 <<'EOF'
@@ -120,6 +123,11 @@ ensure_app() {
   local app="$3"
   local curl_args=()
   caprover_populate_curl_args "$url" curl_args
+
+  if ! app_allowlist_check "$app"; then
+    echo "ERROR: App name '$app' is not in the allowlist. Aborting." >&2
+    return 1
+  fi
 
   local response status desc
   response=$(caprover_api_call "Register app ${app}" \
