@@ -279,7 +279,15 @@ jobs:
           INPUT_IMAGE="${{ inputs.image_ref }}"
 
           case "$STAGE_INPUT" in
-            build|uat|live|stable)
+            build)
+              # Temporary fail-closed stop (owner rule, 2026-12-14): there is no build or dev slot on oci-main and no
+              # permanent dev instance. The build test will run as one short container on oci-dev (not CapRover) in a
+              # follow-up change. Until then this stage must not create <app>-dev on oci-main (that is how
+              # qwickapps-projects-dev crash-looped on 2026-12-12 and starved the gateway). uat/live/stable are untouched.
+              echo "::error::stage 'build' is refused: build slots do not run on oci-main CapRover; they run as one short container on oci-dev (follow-up change). Nothing was written."
+              exit 1
+              ;;
+            uat|live|stable)
               ;;
             *)
               echo "ERROR: invalid stage '$STAGE_INPUT'"

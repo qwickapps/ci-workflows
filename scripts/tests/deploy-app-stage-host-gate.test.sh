@@ -136,14 +136,15 @@ echo "== Check 1: stage/host agreement =="
 # captain.app.qwickforge.com for ALL four stages, and captain.dev.qwickforge.com
 # is refused everywhere (there is no live CapRover behind it any more).
 
-# RED: build/dev stage pointed at the now-retired oci-dev host.
+# RED (owner rule 2026-12-14): the build stage is refused on every host. It runs as one short container on oci-dev,
+# not on a CapRover (oci-dev ports 80/443 belong to gateway-2). The old "repointed to oci-main" green case is void.
 IN_STAGE=build IN_APP_NAME=demo IN_CAPROVER_HOST=captain.dev.qwickforge.com \
-  assert_fails_with "build stage targeting the retired oci-dev host is refused" \
-  "stage 'build' must deploy to 'captain.app.qwickforge.com'"
+  assert_fails_with "build stage targeting the oci-dev host is refused" \
+  "stage 'build' is refused"
 
-# GREEN: build/dev stage, repointed oci-main host.
 IN_STAGE=build IN_APP_NAME=demo IN_CAPROVER_HOST=captain.app.qwickforge.com \
-  assert_succeeds "build stage targeting the repointed oci-main host succeeds"
+  assert_fails_with "build stage targeting the oci-main host is refused" \
+  "stage 'build' is refused"
 
 # RED: uat stage pointed at oci-dev.
 IN_STAGE=uat IN_APP_NAME=demo IN_CAPROVER_HOST=captain.dev.qwickforge.com \
@@ -205,34 +206,34 @@ IN_STAGE=stable IN_APP_NAME=example-forge IN_CAPROVER_HOST=captain.app.qwickforg
   assert_succeeds "unlisted -forge app retains the default OCI-main stable placement"
 
 echo ""
-echo "== Check 2: no per-environment build slots =="
+echo "== Check 2: the build stage is refused on oci-main CapRover (owner rule 2026-12-14) =="
 
-# RED: app_name already carries an environment suffix, producing exactly the
-# faabzi-uat-dev shape when combined with stage=build (renamed from
-# faabzi-uat-build on 2026-09-27, t_7e71b4a8).
+# The old rule ("plain app_name + stage=build -> <app>-dev on oci-main is the one legal build/dev slot", t_7e71b4a8,
+# 2026-09-27) is void: there is no build or dev slot on oci-main. Every build-stage input must fail closed, whatever
+# the app name or casing, before anything is written. uat/live/stable are covered by the checks above and below.
+IN_STAGE=build IN_APP_NAME=faabzi IN_CAPROVER_HOST=captain.app.qwickforge.com \
+  assert_fails_with "plain app_name + stage=build is refused" \
+  "stage 'build' is refused"
+
 IN_STAGE=build IN_APP_NAME=faabzi-uat IN_CAPROVER_HOST=captain.app.qwickforge.com \
   assert_fails_with "app_name carrying a -uat suffix + stage=build is refused" \
-  "computed CapRover app name 'faabzi-uat-dev' is a per-environment build slot"
+  "stage 'build' is refused"
 
 IN_STAGE=build IN_APP_NAME=faabzi-live IN_CAPROVER_HOST=captain.app.qwickforge.com \
   assert_fails_with "app_name carrying a -live suffix + stage=build is refused" \
-  "computed CapRover app name 'faabzi-live-dev' is a per-environment build slot"
+  "stage 'build' is refused"
 
 IN_STAGE=build IN_APP_NAME=faabzi-stable IN_CAPROVER_HOST=captain.app.qwickforge.com \
   assert_fails_with "app_name carrying a -stable suffix + stage=build is refused" \
-  "computed CapRover app name 'faabzi-stable-dev' is a per-environment build slot"
+  "stage 'build' is refused"
 
-# GREEN: the legal shape -- plain app_name, build stage -> <app>-dev only.
-IN_STAGE=build IN_APP_NAME=faabzi IN_CAPROVER_HOST=captain.app.qwickforge.com \
-  assert_succeeds "plain app_name + stage=build (the only legal build/dev slot) succeeds"
-
-# RED: mixed-case app_name suffix reproduces the exact faabzi-uat-dev
-# incident with different casing -- the check-2 glob is lowercase-only, so
-# app_name="faabzi-UAT" + stage=build must still be refused. This is the
-# case-sensitivity bypass found in adversarial review of ci-workflows#157.
 IN_STAGE=build IN_APP_NAME=faabzi-UAT IN_CAPROVER_HOST=captain.app.qwickforge.com \
-  assert_fails_with "app_name carrying a mixed-case -UAT suffix + stage=build is refused" \
-  "is a per-environment build slot"
+  assert_fails_with "mixed-case -UAT suffix + stage=build is refused" \
+  "stage 'build' is refused"
+
+IN_STAGE=build IN_APP_NAME=faabzi IN_CAPROVER_HOST=captain.dev.qwickforge.com \
+  assert_fails_with "stage=build on the oci-dev CapRover host is refused too (oci-dev ports 80/443 belong to gateway-2)" \
+  "stage 'build' is refused"
 
 echo ""
 echo "== Check 1: case-insensitive host comparison =="
