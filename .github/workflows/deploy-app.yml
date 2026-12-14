@@ -3,15 +3,10 @@ name: Deploy App (Reusable)
 # Canonical 4-stage blue-green pipeline.
 #
 # Stage mapping:
-# - build  -> oci-main / <app>-dev    -> release-candidate  (2026-09-27: was
-#             oci-dev; oci-dev's CapRover was deliberately scaled to 0 and
-#             the host repurposed as gateway-2, see t_e7df7236. Do NOT revive
-#             oci-dev CapRover for this -- it would steal 80/443 from
-#             gateway-2. Re-pointed here, not skipped, per the blue-green SOP
-#             requirement that every stage still runs. The slot is renamed
-#             -build -> -dev because it now lives on the same physical
-#             CapRover cluster as uat/live/stable; "-build" implied a
-#             dedicated build host, which no longer exists.)
+# - build  -> REFUSED (owner rule 2026-12-14). No build or dev slot may exist on oci-main.
+#             The build test will run as one short container on oci-dev (follow-up
+#             change). Consequence: the release-candidate artifact that UAT expects is
+#             not produced until that lands, so UAT callers must supply image_ref.
 # - uat    -> oci-main / <app>-uat    -> release
 # - live   -> oci-main / <app>-live   -> stable + route update
 # - stable -> oci-main / <app>-stable
@@ -253,6 +248,15 @@ jobs:
       canary: ${{ steps.meta.outputs.canary }}
       deploy_start_epoch: ${{ steps.meta.outputs.deploy_start_epoch }}
     steps:
+      - name: Refuse stage build (first step, before checkout or any credential use)
+        env:
+          STAGE_INPUT: ${{ inputs.stage }}
+        run: |
+          set -euo pipefail
+          if [ "$STAGE_INPUT" = "build" ]; then
+            echo "::error::stage 'build' is refused: build slots do not run on oci-main CapRover; they run as one short container on oci-dev (follow-up change). Nothing was written."
+            exit 1
+          fi
       - name: Checkout stable-host policy
         uses: actions/checkout@v4
         with:

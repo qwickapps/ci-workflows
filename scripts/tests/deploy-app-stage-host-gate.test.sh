@@ -245,5 +245,18 @@ IN_STAGE=uat IN_APP_NAME=demo IN_CAPROVER_HOST=Captain.App.QwickForge.Com \
   assert_succeeds "mixed-case uat host still matches the canonical oci-main host"
 
 echo ""
+echo "== Check 2: refusal is the FIRST step, before checkout, and takes stage as env data =="
+python3 - "$WORKFLOW" <<'PY' && { echo "  PASS: first resolve-stage step refuses build before checkout"; pass=$((pass + 1)); } || { echo "  FAIL: first resolve-stage step is not the refusal"; fail=$((fail + 1)); }
+import sys, yaml
+steps = yaml.safe_load(open(sys.argv[1]))['jobs']['resolve-stage']['steps']
+first = steps[0]
+assert 'uses' not in first, 'first step must not be an action'
+assert first.get('env', {}).get('STAGE_INPUT') == '${{ inputs.stage }}'
+assert '${{' not in first['run'], 'stage must not be interpolated into the script'
+assert "stage 'build' is refused" in first['run']
+assert 'curl' not in first['run'] and 'secrets' not in first['run']
+PY
+
+echo ""
 echo "Tests: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
