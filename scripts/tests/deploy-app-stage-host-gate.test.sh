@@ -257,6 +257,18 @@ assert "stage 'build' is refused" in first['run']
 assert 'curl' not in first['run'] and 'secrets' not in first['run']
 PY
 
+# Execute the first step for real: build must exit nonzero, other stages zero.
+FIRST_RUN="$TMPDIR/first-step.sh"
+python3 -c "
+import yaml,sys
+print(yaml.safe_load(open('$WORKFLOW'))['jobs']['resolve-stage']['steps'][0]['run'])" > "$FIRST_RUN"
+for st in build; do
+  if STAGE_INPUT=$st bash "$FIRST_RUN" >/dev/null 2>&1; then echo "  FAIL: first step let stage=$st through"; fail=$((fail + 1)); else echo "  PASS (red): first step exits nonzero for stage=$st"; pass=$((pass + 1)); fi
+done
+for st in uat live stable; do
+  if STAGE_INPUT=$st bash "$FIRST_RUN" >/dev/null 2>&1; then echo "  PASS (green): first step passes stage=$st"; pass=$((pass + 1)); else echo "  FAIL: first step blocked stage=$st"; fail=$((fail + 1)); fi
+done
+
 echo ""
 echo "Tests: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

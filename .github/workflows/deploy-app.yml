@@ -6,7 +6,8 @@ name: Deploy App (Reusable)
 # - build  -> REFUSED (owner rule 2026-12-14). No build or dev slot may exist on oci-main.
 #             The build test will run as one short container on oci-dev (follow-up
 #             change). Consequence: the release-candidate artifact that UAT expects is
-#             not produced until that lands, so UAT callers must supply image_ref.
+#             not produced until that lands. UAT still requires an existing release-candidate
+#             tag (the provenance step inspects it); image_ref alone does not replace it.
 # - uat    -> oci-main / <app>-uat    -> release
 # - live   -> oci-main / <app>-live   -> stable + route update
 # - stable -> oci-main / <app>-stable
