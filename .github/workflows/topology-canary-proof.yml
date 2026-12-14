@@ -10,6 +10,10 @@ name: Topology Canary Proof
 #   to oci-gateway, so admission must deny before any CapRover mutation.
 #   A GREEN run of this workflow means the control is broken.
 #
+# UNAVAILABLE since 2026-12-14: deploy-app.yml refuses stage 'build' (no build slot on
+# oci-main), so this canary fails at resolve-stage and never reaches topology admission.
+# It needs a replacement stage before it proves anything again.
+#
 # Only an explicit operator dispatch runs this; there is no push/PR trigger.
 
 on:
