@@ -1,0 +1,162 @@
+name: Merge Gate Post-Merge Audit (Reusable)
+
+# merge-gates design S2 (Projects/merge-gates-design-2026-11-27.md,
+# sections 2 (G10 lineage), 4, 7 -- read those before changing this file).
+#
+# Triggered by the caller's `on: push: branches: [main]`. For every commit
+# that landed on main in this push, checks whether it carries evidence that
+# it went through the merge-gate tool (design S1): a successful commit
+# status `merge-gate/audit` at that SHA.
+#
+# This evidence does not exist yet anywhere in the org, because design step S1
+# (the merge-gate CLI that would write it) has not been built as of this
+# workflow landing (2026-11-27) and S3 (the guard rule that forces every
+# merge through it) needs its own recorded SDLC exception and has not
+# landed either. Concretely: THIS JOB WILL FLAG EVERY MERGE as a bypass
+# until S1 ships and repos adopt it. That is the correct, honest signal for
+# this rollout phase -- it is a true statement that nothing is routing
+# through merge-gate yet, not a bug in this workflow. See docs/merge-gate.md.
+#
+# On a flag, it opens (or updates, idempotently) a P0 Kanban card on
+# whichever host ran this job via the local `hermes` CLI. Every caller of
+# this reusable workflow runs on the macmini self-hosted pool (see
+# merge-gate.yml's runs-on comment), so cards land on macmini's own board
+# -- that is deliberate, not an accident of a particular caller repo.
+
+on:
+  workflow_call:
+    inputs: {}
+
+permissions:
+  contents: read
+  statuses: read
+  issues: write
+
+jobs:
+  merge-gate-audit:
+    name: merge-gate post-merge audit
+    runs-on: [self-hosted, macmini, macmini-fast]
+    # Fork-PR guard (ci-workflows#184/#185 regression gate, scripts/tests/
+    # self-hosted-fork-pr-guard.test.sh): merge-gate-self-check.yml's file
+    # also carries a pull_request trigger (for its sibling `status` job),
+    # so this reusable workflow's callee job must carry the canonical
+    # guard itself even though its own caller job gates on `push` only.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Check each pushed commit for merge-gate audit evidence
+        id: audit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.event.after }}
+        run: |
+          set -euo pipefail
+
+          ZERO_SHA=0000000000000000000000000000000000000000
+          if [[ ! "$BEFORE_SHA" =~ ^[0-9a-f]{40}$ || ! "$AFTER_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo '::error::Audit requires valid push before/after SHAs'
+            exit 1
+          elif [ "$AFTER_SHA" = "$ZERO_SHA" ]; then
+            SHAS='' # Ref deletion; nothing landed.
+          elif [ "$BEFORE_SHA" = "$ZERO_SHA" ]; then
+            # No old tip on ref creation. Do not audit all inherited history.
+            echo '::warning::New ref has no before SHA; audit is limited to event commits and the new tip'
+            SHAS=$(jq -r --arg tip "$AFTER_SHA" '[.commits[]?.id, $tip] | unique[]' "$GITHUB_EVENT_PATH")
+          else
+            # Nonempty event payloads can still be truncated. For force-pushes
+            # the old tip may not be in the checkout; fetch it explicitly.
+            if ! git cat-file -e "${BEFORE_SHA}^{commit}"; then
+              if ! git fetch --no-tags origin "$BEFORE_SHA"; then
+                echo '::error::Cannot retrieve the old push tip; refusing a partial audit'
+                exit 1
+              fi
+            fi
+            if ! SHAS=$(git rev-list "${BEFORE_SHA}..${AFTER_SHA}"); then
+              echo '::error::Cannot enumerate the complete push range; refusing a partial audit'
+              exit 1
+            fi
+          fi
+
+          UNAUDITED=0
+          UNRECORDED=0
+          LOOKUP_ERRORS=0
+
+          while IFS= read -r SHA; do
+            [ -z "$SHA" ] && continue
+
+            if ! STATUS_STATE=$(gh api "repos/${REPO}/commits/${SHA}/status" --paginate |
+                jq -rse 'if length > 0 and all(.[]; (.statuses | type) == "array") then
+                  [.[].statuses[] | select(.context == "merge-gate/audit")][0].state // "missing"
+                else error("invalid combined status response") end'); then
+              LOOKUP_ERRORS=$((LOOKUP_ERRORS + 1))
+              echo "::error::Cannot verify merge-gate audit evidence for ${SHA} on ${REPO}; not classifying it as a bypass"
+              continue
+            fi
+            if [ "$STATUS_STATE" != "success" ]; then
+              UNAUDITED=$((UNAUDITED + 1))
+              AUTHOR=$(git log -1 --format='%an <%ae>' "$SHA" 2>/dev/null || echo "unknown")
+              SUBJECT=$(git log -1 --format='%s' "$SHA" 2>/dev/null || echo "")
+              TITLE="P0: merge bypassed merge-gate — ${REPO} ${SHA:0:12}"
+              BODY="Repo: ${REPO}
+          Commit: ${SHA}
+          Author: ${AUTHOR}
+          Subject: ${SUBJECT}
+          Run: ${RUN_URL}
+
+          No successful \`merge-gate/audit\` commit status found at this SHA.
+
+          Expected while design step S1 (the merge-gate CLI that writes
+          this evidence) is unbuilt and S3 (the guard rule routing every
+          merge through it) is not live — see
+          Projects/merge-gates-design-2026-11-27.md section 7. If S1/S3 are
+          already live when you read this, treat this card as a real
+          bypass and investigate who merged outside the tool."
+              echo "::warning::no merge-gate audit evidence for ${SHA} on ${REPO} — opening/updating P0 card"
+
+              CARD_OK=false
+              if command -v hermes >/dev/null 2>&1; then
+                if hermes kanban create "$TITLE" \
+                  --body "$BODY" \
+                  --assignee default \
+                  --priority 15000 \
+                  --idempotency-key "merge-gate-bypass-${REPO//\//-}-${SHA}" \
+                  --created-by merge-gate-audit \
+                  >/dev/null 2>&1; then
+                  CARD_OK=true
+                else
+                  echo "::error::hermes kanban create failed for ${SHA} — falling back to a GitHub issue"
+                fi
+              fi
+
+              if [ "$CARD_OK" = "false" ]; then
+                gh label create "P0" --color "b60205" --description "Merge bypassed merge-gate" --repo "$REPO" --force 2>/dev/null || true
+                if EXISTING=$(gh issue list --repo "$REPO" --label "P0" --state open --search "${SHA:0:12} in:title" --json number --jq 'length' 2>/dev/null) && [[ "$EXISTING" =~ ^[1-9][0-9]*$ ]]; then
+                  CARD_OK=true
+                else
+                  if gh issue create --repo "$REPO" --title "$TITLE" --label "P0" --body "$BODY" >/dev/null 2>&1; then
+                    CARD_OK=true
+                  fi
+                fi
+              fi
+
+              if [ "$CARD_OK" = "false" ]; then
+                UNRECORDED=$((UNRECORDED + 1))
+                echo "::error::merge-gate-audit: BOTH the hermes-CLI card and the GitHub issue fallback failed for ${SHA} on ${REPO} — this bypass went unflagged. Check runner's hermes CLI and the job's issues:write permission."
+              fi
+            fi
+          done <<< "$SHAS"
+
+          {
+            echo "unaudited=${UNAUDITED}"
+            echo "unrecorded=${UNRECORDED}"
+            echo "lookup_errors=${LOOKUP_ERRORS}"
+          } >> "$GITHUB_OUTPUT"
+          echo "::notice::merge-gate-audit: $((UNAUDITED - UNRECORDED)) of ${UNAUDITED} unaudited commit(s) flagged; ${UNRECORDED} unrecorded; ${LOOKUP_ERRORS} lookup error(s)"
+          if [ "$UNRECORDED" -ne 0 ] || [ "$LOOKUP_ERRORS" -ne 0 ]; then exit 1; fi
