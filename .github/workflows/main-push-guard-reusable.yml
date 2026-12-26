@@ -117,7 +117,7 @@ jobs:
           RUN_URL="https://github.com/${REPO}/actions/runs/${{ github.run_id }}"
           DEDUPE_KEY="push-guard:${REPO}"
 
-          printf -v BODY '**%s**\n\n- Repo: `%s`\n- Branch: `%s`\n- SHA: `%s`\n- Author: %s <%s> (API login: %s)\n- Message: %s\n- Run: %s\n\nDedupe key: `%s`' \
+          printf -v BODY '**%s**\n\n- Repo: \x60%s\x60\n- Branch: \x60%s\x60\n- SHA: \x60%s\x60\n- Author: %s <%s> (API login: %s)\n- Message: %s\n- Run: %s\n\nDedupe key: \x60%s\x60' \
             "${VIOLATION_REASON:-direct push, no associated merged PR}" \
             "${REPO}" "${REF_NAME}" "${SHA}" \
             "${AUTHOR_NAME}" "${AUTHOR_EMAIL}" "${AUTHOR_LOGIN:-none}" \
