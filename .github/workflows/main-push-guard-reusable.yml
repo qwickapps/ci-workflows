@@ -76,10 +76,12 @@ jobs:
           # ------------------------------------------------------------------
           COULD_NOT_VERIFY=""
           VIOLATION_REASON="direct push, no associated merged PR"
-          PR_LIST_OUTPUT="$(gh pr list --repo "$REPO" --state merged --search "$SHA" --json number 2>/tmp/pr_list_err)"
+          GUARD_TMP="$(mktemp -d "$RUNNER_TEMP/main-push-guard.XXXXXXXX")" || exit 1
+          trap 'rm -rf -- "$GUARD_TMP"' EXIT
+          PR_LIST_OUTPUT="$(gh pr list --repo "$REPO" --state merged --search "$SHA" --json number 2>"$GUARD_TMP/pr_list_err")"
           PR_LIST_RC=$?
           if [ "$PR_LIST_RC" -ne 0 ]; then
-            echo "::error::Could not verify PR association for $SHA -- gh pr list failed (rc=$PR_LIST_RC): $(cat /tmp/pr_list_err)"
+            echo "::error::Could not verify PR association for $SHA -- gh pr list failed (rc=$PR_LIST_RC): $(cat "$GUARD_TMP/pr_list_err")"
             COULD_NOT_VERIFY="true"
             VIOLATION_REASON="could-not-verify: gh pr list failed"
           else
