@@ -97,6 +97,10 @@ assert_succeeds() {
   fi
 }
 
+IN_CAPROVER_URL=https://captain.app.qwickforge.com IN_CAPROVER_PASSWORD=test \
+  IN_ENV=dev IN_APP=qwickapps-unlisted \
+  assert_fails_with "retired dev promotion stops before login" "unsupported environment"
+
 echo "== promote-to-stable: Forge stable placement policy =="
 IN_CAPROVER_URL=https://captain.app.qwickforge.com IN_CAPROVER_PASSWORD=test \
   IN_ENV=prod IN_APP=qwickapps-forge \

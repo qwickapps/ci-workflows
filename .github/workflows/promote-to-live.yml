@@ -23,7 +23,7 @@ on:
         type: string
         default: ''
       environment:
-        description: 'Target environment for live slot'
+        description: 'Target environment for live slot (uat or prod)'
         required: true
         type: string
       health_path:
@@ -32,7 +32,7 @@ on:
         type: string
         default: '/_health'
       caprover_url:
-        description: 'Optional explicit CapRover URL. Defaults to the OCI_*_CAPROVER_URL secret for the selected environment.'
+        description: 'Optional explicit CapRover URL. Defaults to OCI_MAIN_CAPROVER_URL.'
         required: false
         type: string
         default: ''
@@ -42,6 +42,7 @@ on:
         type: string
         default: ''
     secrets:
+      # Accepted for callers with explicit mappings. Neither value is used.
       OCI_DEV_CAPROVER_URL:
         required: false
       OCI_DEV_CAPROVER_PASSWORD:
@@ -84,14 +85,11 @@ jobs:
           APP="${{ inputs.app_name }}"
 
           case "$ENV" in
-            dev)
-              CAPROVER_URL="${{ inputs.caprover_url || secrets.OCI_DEV_CAPROVER_URL }}"
-              CAPROVER_PASSWORD="${{ secrets.OCI_DEV_CAPROVER_PASSWORD }}"
-              ;;
             prod|uat)
               CAPROVER_URL="${{ inputs.caprover_url || secrets.OCI_MAIN_CAPROVER_URL }}"
               CAPROVER_PASSWORD="${{ secrets.OCI_MAIN_CAPROVER_PASSWORD }}"
               ;;
+            *) echo "ERROR: unsupported environment" >&2; exit 1 ;;
           esac
 
           if [ -z "$CAPROVER_URL" ] || [ -z "$CAPROVER_PASSWORD" ]; then
@@ -113,9 +111,11 @@ jobs:
           fi
           echo "::add-mask::$TOKEN"
 
-          echo "DRIFT_CAPROVER_URL=${CAPROVER_URL}"   >> "$GITHUB_ENV"
-          echo "DRIFT_CAPROVER_TOKEN=${TOKEN}"         >> "$GITHUB_ENV"
-          echo "DRIFT_APP_NAME=${APP}-live"            >> "$GITHUB_ENV"
+          {
+            echo "DRIFT_CAPROVER_URL=${CAPROVER_URL}"
+            echo "DRIFT_CAPROVER_TOKEN=${TOKEN}"
+            echo "DRIFT_APP_NAME=${APP}-live"
+          } >> "$GITHUB_ENV"
 
       - name: Run runtime drift check
         run: |
@@ -147,7 +147,7 @@ jobs:
             *[!a-z0-9-]*|""|-*|*-) echo "ERROR: app_name must be a lowercase slug"; exit 1 ;;
           esac
           case "$ENV" in
-            dev|uat|prod) ;;
+            uat|prod) ;;
             *)
               echo "ERROR: unsupported environment: $ENV"
               exit 1
@@ -174,9 +174,11 @@ jobs:
               ;;
           esac
 
-          echo "image_ref=${IMAGE_REF}"       >> "$GITHUB_ENV"
-          echo "APP_NAME=${APP}"              >> "$GITHUB_ENV"
-          echo "HEALTH_PATH=${HEALTH_PATH}"   >> "$GITHUB_ENV"
+          {
+            echo "image_ref=${IMAGE_REF}"
+            echo "APP_NAME=${APP}"
+            echo "HEALTH_PATH=${HEALTH_PATH}"
+          } >> "$GITHUB_ENV"
 
       - name: Resolve CapRover credentials and slot names
         run: |
@@ -184,12 +186,6 @@ jobs:
           APP="${{ inputs.app_name }}"
 
           case "$ENV" in
-            dev)
-              LIVE_APP="${APP}-live"
-              CAPROVER_URL="${{ inputs.caprover_url || secrets.OCI_DEV_CAPROVER_URL }}"
-              CAPROVER_PASSWORD="${{ secrets.OCI_DEV_CAPROVER_PASSWORD }}"
-              LIVE_APP_URL="https://${LIVE_APP}.dev.qwickforge.com"
-              ;;
             prod)
               LIVE_APP="${APP}-live"
               CAPROVER_URL="${{ inputs.caprover_url || secrets.OCI_MAIN_CAPROVER_URL }}"
@@ -202,6 +198,7 @@ jobs:
               CAPROVER_PASSWORD="${{ secrets.OCI_MAIN_CAPROVER_PASSWORD }}"
               LIVE_APP_URL="https://${LIVE_APP}.app.qwickforge.com"
               ;;
+            *) echo "ERROR: unsupported environment" >&2; exit 1 ;;
           esac
           if [ -n "${{ inputs.live_url }}" ]; then
             LIVE_APP_URL="${{ inputs.live_url }}"
@@ -215,11 +212,13 @@ jobs:
           echo "::add-mask::$CAPROVER_PASSWORD"
           echo "::add-mask::${{ secrets.GHCR_PULL_TOKEN }}"
 
-          echo "LIVE_APP=${LIVE_APP}"                   >> "$GITHUB_ENV"
-          echo "CAPROVER_URL=${CAPROVER_URL}"           >> "$GITHUB_ENV"
-          echo "CAPROVER_PASSWORD=${CAPROVER_PASSWORD}" >> "$GITHUB_ENV"
-          echo "LIVE_APP_URL=${LIVE_APP_URL}"           >> "$GITHUB_ENV"
-          echo "GHCR_PULL_TOKEN=${{ secrets.GHCR_PULL_TOKEN }}" >> "$GITHUB_ENV"
+          {
+            echo "LIVE_APP=${LIVE_APP}"
+            echo "CAPROVER_URL=${CAPROVER_URL}"
+            echo "CAPROVER_PASSWORD=${CAPROVER_PASSWORD}"
+            echo "LIVE_APP_URL=${LIVE_APP_URL}"
+            echo "GHCR_PULL_TOKEN=${{ secrets.GHCR_PULL_TOKEN }}"
+          } >> "$GITHUB_ENV"
           # Tailnet node URL for health checks — CapRover public domain
           # returns 404 before the domain is bound to the slot.
           echo "TAILNET_HEALTH_URL=http://${LIVE_APP}.taile324e7.ts.net:8080" >> "$GITHUB_ENV"
