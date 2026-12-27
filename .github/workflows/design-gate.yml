@@ -1,0 +1,51 @@
+name: design-gate
+
+on:
+  workflow_call:
+    inputs:
+      extra_paths:
+        description: Additional visible file globs, one per line
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  validate-public:
+    name: ${{ github.event.repository.private && 'unused-public' || 'design-gate' }}
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps: &review
+      # Only the trusted validator runs here. Never check out the caller's tree.
+      - uses: actions/checkout@v5
+        with:
+          repository: qwickapps/ci-workflows
+          ref: d764646de6547d0a4298c43e9be6d74e3726d8d0
+          sparse-checkout: scripts/design_gate.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Check visual review
+        shell: bash
+        env:
+          EXTRA_PATHS: ${{ inputs.extra_paths }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d "$RUNNER_TEMP/design-gate.XXXXXXXX")
+          trap 'rm -rf "$work"' EXIT
+          python -I -m venv "$work/env"
+          env -u GITHUB_TOKEN "$work/env/bin/python" -I -m pip install --only-binary=:all: --no-cache-dir Pillow==12.2.0
+          "$work/env/bin/python" -I scripts/design_gate.py
+
+  validate-private:
+    name: ${{ github.event.repository.private && 'design-gate' || 'unused-private' }}
+    if: github.event.repository.private == true
+    runs-on: [interserver-x64, julie]
+    timeout-minutes: 5
+    steps: *review
