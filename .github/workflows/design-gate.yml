@@ -1,0 +1,37 @@
+name: design-gate
+
+on:
+  workflow_call: {}
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  validate:
+    name: design-gate
+    runs-on: ${{ fromJSON(github.event.repository.private && '["interserver-x64","julie"]' || '["ubuntu-24.04"]') }}
+    timeout-minutes: 5
+    steps:
+      # Only the trusted validator runs here. Never check out the caller's tree.
+      - uses: actions/checkout@v5
+        with:
+          repository: qwickapps/ci-workflows
+          ref: 8785f7a6caff7e43b6481cac6aab96bf291ab469
+          sparse-checkout: scripts/design_gate.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Check visual review
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d "$RUNNER_TEMP/design-gate.XXXXXXXX")
+          trap 'rm -rf "$work"' EXIT
+          python -I -m venv "$work/env"
+          env -u GITHUB_TOKEN "$work/env/bin/python" -I -m pip install --only-binary=:all: --no-cache-dir Pillow==12.2.0
+          "$work/env/bin/python" -I scripts/design_gate.py
