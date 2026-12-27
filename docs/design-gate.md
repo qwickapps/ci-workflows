@@ -28,21 +28,21 @@ Only the reviewer may declare unchanged appearance, after comparing both pairs. 
 Place one fenced JSON block in the description, with the opening fence labelled `design-gate`. Use a separate record for each new head by replacing the previous block. The caller should run on opened, edited, reopened, ready_for_review and synchronize events, without path filters. Enable it only after visual calibration.
 
 - `head` is the full PR head SHA. `change` is `new`, `redesign`, `changed` or `unchanged`. Include `ownerApproval` for new and redesigned screens.
-- `designer`, `coder` and `reviewer` each contain `model` (canonical model ID) and `thread` (thread ID or session UUID). Both sets must have three distinct values. The reviewer must also repeat the exact `head` and `change` inside `reviewer`. Use the visual model list in the validator for the two design roles.
-- `tasks` is a nonempty array of objects with `task`, `taps` (integer), `verdict` and `evidence`. Include both widths in the observations.
+- `designer`, `coder` and `reviewer` each contain `model` (canonical model ID) and `thread` (thread ID or hyphenated 8-4-4-4-12 session UUID). Both sets must have three distinct values. The reviewer must also repeat the exact `head` and `change` inside `reviewer`. Use the visual model list in the validator for the two design roles.
+- `tasks` is a nonempty array of objects with `task`, `view`, `taps` (integer), `verdict` and `evidence`. Include both widths in the observations.
 - `rules` maps each of the eight keys above to an object with `verdict` and `evidence`. Also provide the reviewer's overall `verdict` and `comparison`. Every verdict must be `pass`.
-- `pictures` maps `before390`, `after390`, `before1280`, `after1280` to immutable Git blob IDs from the caller repository. Use opaque, single-frame viewport PNGs at device scale, at most 8 MB each. A change at either width is enough. For `unchanged`, both pairs must match pixel for pixel.
+- `views` maps each task’s named view (for example `edit_item`, lowercase letters, digits and underscores, letter first, up to 64 characters) to its pictures. Tasks sharing a view may explicitly reference the same key. Use separate task entries for separate screens. Each picture set maps `before390`, `after390`, `before1280`, `after1280` to immutable Git blob IDs from the caller repository. Use opaque, single-frame viewport PNGs at device scale, at most 8 MB each. A change at either width is enough. For `unchanged`, both pairs must match pixel for pixel.
 - Review the pixels and strip metadata **before** uploading. Use synthetic data, no personal details, credentials or private addresses. Set `privacyReviewed` to true only after inspection.
 
 ## Capture and bind evidence
 
-Create a separate evidence commit whose **only parent** is the full PR head. Keep the reviewed branch unchanged. Set `evidenceCommit` in the public review block to that commit SHA. Check automation before pushing any evidence branch. Retain the commit for audit.
+The coder captures both builds, records the measurements and creates a separate evidence commit whose **only parent** is the full PR head. Keep the reviewed branch unchanged. Set `evidenceCommit` in the public review block to that commit SHA. Check automation before pushing any evidence branch. Retain the commit for audit.
 
-For each slot put a regular file at the evidence tree root named `design-<source>-<slot>.png`. Use the current base SHA for both before sources and the PR head SHA for both after sources. Even identical images require both paths. Identical Git blobs naturally deduplicate. Use `git hash-object <file>` to read each blob ID. Collect a fresh pair for each affected screen and state in the review. The automated check validates one representative quartet. The reviewer must inspect the remaining views.
+For each view and slot put a regular file at the evidence tree root named `design-<view>-<source>-<slot>.png`. Use the current base SHA for both before sources and the PR head SHA for both after sources. Even identical images require both paths. Identical Git blobs naturally deduplicate. Use `git hash-object <file>` to read each blob ID. Collect a fresh pair for each affected screen and state in the review. The automated check validates a quartet for every named view. The reviewer must inspect the remaining views.
 
 Use real device emulation. For example, in Playwright set `viewport: {width:390,height:844}, deviceScaleFactor:2, isMobile:true, hasTouch:true`. At desktop use 1280 CSS pixels and scale 1. Dismiss overlays, wait for the app and fonts, and capture a viewport screenshot without resizing. Record the measurements in the same session at capture time.
 
-Commit `design-metrics.json` at the evidence root with all four slot keys. Each value contains the full `source` and `blob` IDs and the following fields from the emulation settings and page.
+Commit `design-metrics.json` at the evidence root with a top-level key for each view containing all four slot keys. Each slot value contains the full `source` and `blob` IDs and the following fields from the emulation settings and page.
 
 ```js
 const metrics = await page.evaluate(() => ({
@@ -77,6 +77,8 @@ jobs:
 A skipped job or replacement with the same check name can satisfy a status-only rule. Require the workflow externally with a repository ruleset where available. Otherwise require independent review of caller and workflow changes, including conditions, dependencies, and event filters. Verify the actual check name and source on the head before proposing any branch rule.
 
 ## Limits
+
+Path detection can miss rendered API routes and Python views. Internal workers and engineering notes are generally excluded. Add known rendering paths via `extra_paths`. The independent reviewer must open the pictures and compare them with the running builds at the stated revisions, including for unchanged claims. A picture cannot prove its own build provenance.
 
 This validates structure, commit identity, image availability and basic pixel variation. It cannot establish who operated a shared account, what build produced an image, whether measurements are authentic, whether old pixels were deliberately recommitted or whether a screenshot contains private data. Spot-check session IDs, captures and the owner approval. Review the actual rendered product even when the check passes. A separate branch-rule decision is required to block merges.
 

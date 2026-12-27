@@ -31,16 +31,20 @@ def visible(path, extra=()):
         r"^(?:tests?|e2e)/|(?:^|/)__tests__/|[.](?:spec|test)[.][^/]+$", path
     ):
         return False
+    if path.endswith(".md") and re.search(
+        r"(^|/)(internal|engineering|adr|adrs|rfcs?|architecture|dev-notes)(/|[.-])", path
+    ):
+        return False
     if re.search(r"\.(tsx|jsx|s?css|sass|less|html?|vue|svelte|mjml|hbs|handlebars|mustache|ejs|twig|"
                  r"liquid|jinja2?|pug|erb|astro|mdx?|dart|swift|kt|php|cshtml|templ|tmpl|svg|png|jpe?g|"
-                 r"webp|gif|avif|ico|woff2?)$", path):
+                 r"webp|gif|avif|ico|woff2?|ttf|otf|ttc|eot)$", path):
         return True
     if re.search(r"\.[cm]?[jt]s$", path):
         # Plain script components can render without JSX. Exempt server-only code.
-        return not re.search(r"(^|/)(api|backend|db|migrations|infra|server)/|(^|/)server\.[jt]s$", path)
+        return not re.search(r"(^|/)(api|backend|db|migrations|infra|server|internal|workers?)/|(^|[/.])(server|worker)\.[jt]s$", path)
     return bool(re.search(r"\.(json|xml|ya?ml|txt|po|arb|strings|ftl|properties)$", path) and
                 re.search(r"(^|[/_.-])(e?mails?|messages?|notifications?|templates?|theme|tokens?|"
-                          r"i18n|locales?|translations?|strings|copy|styles?)([/_.-]|$)", path))
+                          r"i18n|locales?|translations?|strings|copy|content|styles?)([/_.-]|$)", path))
 
 
 def picture(raw, width, metrics):
@@ -90,7 +94,7 @@ def validate(record, head, fetch):
     threads = [r["thread"].strip().lower() for r in roles]
     require(len(set(models)) == len(set(threads)) == 3 and
             all(re.fullmatch(r"[a-z0-9][a-z0-9._/-]{2,100}", m) for m in models) and
-            all(re.fullmatch(r"(thr_[a-z0-9]{6,}|[0-9a-f]{8}(?:-?[0-9a-f]{4}){3}-?[0-9a-f]{12})", t) for t in threads),
+            all(re.fullmatch(r"(thr_[a-z0-9]{6,}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})", t) for t in threads),
             "Use three distinct model IDs and three distinct thread IDs")
     require(models[0] in VISUAL and models[2] in VISUAL, "Design roles require approved models")
     require(record["verdict"] == "pass" and text(record["comparison"]), "Missing reviewer assessment")
@@ -102,17 +106,22 @@ def validate(record, head, fetch):
     require(set(record["rules"]) == RULES, "Review all eight rules")
     for rule in record["rules"].values():
         require(rule["verdict"] == "pass" and text(rule["evidence"]), "Incomplete or failed rule")
-    require(set(record["pictures"]) == SLOTS, "Supply all four screenshots")
+    views = record["views"]
+    require(isinstance(views, dict) and set(views) == {task["view"] for task in tasks},
+            "Every task must name a supplied view and every view must be used")
     changed = False
-    for width in (390, 1280):
-        digests = []
-        for phase in ("before", "after"):
-            slot = phase + str(width)
-            oid = record["pictures"][slot]
-            require(isinstance(oid, str) and re.fullmatch("[a-f0-9]{40}", oid), "Invalid image blob ID")
-            raw, metrics = fetch(slot, oid)
-            digests.append(picture(raw, width, metrics))
-        changed |= digests[0] != digests[1]
+    for view, pictures in views.items():
+        require(re.fullmatch("[a-z][a-z0-9_]{0,63}", view), "Invalid view name")
+        require(set(pictures) == SLOTS, "Supply all four screenshots per view")
+        for width in (390, 1280):
+            digests = []
+            for phase in ("before", "after"):
+                slot = phase + str(width)
+                oid = pictures[slot]
+                require(isinstance(oid, str) and re.fullmatch("[a-f0-9]{40}", oid), "Invalid image blob ID")
+                raw, metrics = fetch(view, slot, oid)
+                digests.append(picture(raw, width, metrics))
+            changed |= digests[0] != digests[1]
     require(changed == (record["change"] != "unchanged"), "Image comparison contradicts review")
 
 
@@ -133,10 +142,10 @@ def evidence(record, head, base, get):
 
     metrics = json.loads(read(paths["design-metrics.json"]))
 
-    def fetch(slot, oid):
+    def fetch(view, slot, oid):
         source = base if slot.startswith("before") else head
-        require(paths.get(f"design-{source}-{slot}.png") == oid, "Missing or mismatched evidence path")
-        capture = metrics[slot]
+        require(paths.get(f"design-{view}-{source}-{slot}.png") == oid, "Missing or mismatched evidence path")
+        capture = metrics[view][slot]
         require(capture["source"] == source and capture["blob"] == oid, "Capture provenance mismatch")
         return read(oid), capture
 

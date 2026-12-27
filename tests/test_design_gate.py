@@ -24,14 +24,14 @@ RECORD = {
     "coder": {"thread": "thr_example2", "model": "example-code"},
     "reviewer": {"head": HEAD, "change": "changed", "thread": "thr_example3", "model": "claude-opus-5-5"},
     "verdict": "pass", "comparison": "The edit form now opens separately.",
-    "tasks": [dict(PASS, task="Edit one item from a phone", taps=2)],
+    "tasks": [dict(PASS, task="Edit one item from a phone", taps=2, view="list")],
     "rules": {key: PASS.copy() for key in RULES},
-    "pictures": {"before390": "1"*40, "after390": "2"*40,
-                 "before1280": "3"*40, "after1280": "4"*40},
+    "views": {"list": {"before390": "1"*40, "after390": "2"*40,
+                 "before1280": "3"*40, "after1280": "4"*40}},
 }
 IMAGES = {oid: png(int(slot.removeprefix("before").removeprefix("after")),
                    "white" if slot.startswith("before") else "orange")
-          for slot, oid in RECORD["pictures"].items()}
+          for slot, oid in RECORD["views"]["list"].items()}
 
 
 def metrics(slot):
@@ -39,11 +39,11 @@ def metrics(slot):
     w = 390 if phone else 1280
     return dict(width=w, height=844 if phone else 600, deviceScaleFactor=2 if phone else 1,
                 touch=phone, mobile=phone, scrollWidth=w, clientWidth=w,
-                source=HEAD if slot.startswith("after") else "b"*40, blob=RECORD["pictures"][slot])
+                source=HEAD if slot.startswith("after") else "b"*40, blob=RECORD["views"]["list"][slot])
 
 
 def validate(record, head, fetch):
-    run_check(record, head, lambda slot, oid: (fetch(oid), metrics(slot)))
+    run_check(record, head, lambda view, slot, oid: (fetch(oid), metrics(slot)))
 
 
 def unchanged():
@@ -54,14 +54,14 @@ class TestGate(unittest.TestCase):
     def test_paths(self):
         self.assertTrue(visible("feature.xyz", ["*.xyz"]))
         for path in ["app/test/page.tsx", "src/app/products/specs/page.tsx", "components/spec/Table.tsx",
-                     "theme.ts", "tailwind.config.js", "design-tokens.json", "styles/colors.ts", "i18n/en.json",
+                     "src/content/en.json", "font.ttf", "font.otf", "copy/en.json", "theme.ts", "tailwind.config.js", "design-tokens.json", "styles/colors.ts", "i18n/en.json",
                      "locales/en/common.json", "copy.ts", "strings.xml", "guide.md", "ui.js", "admin/fields.ts",
                      "a.dart", "a.swift", "a.kt", "a.php", "a.cshtml", "a.templ", "a.tmpl", "a.svg", "a.png",
                      "a.tsx", "a.JSX", "p.css", "i.html", "c.vue", "c.svelte", "email/body.txt",
                      "src/messages.ts", "templates/welcome.tmpl", "src/welcome-email.ts"]:
             self.assertTrue(visible(path), path)
         for path in [".github/pull_request_template.md", ".github/ISSUE_TEMPLATE/bug.yml",
-                     "lib/email_validator.py", "api/messages/route.ts", "db/migrations/002_notifications.sql",
+                     "internal/tasks.ts", "src/workers/task.ts", "docs/engineering/process.md", "internal/notes.md", "lib/email_validator.py", "api/messages/route.ts", "db/migrations/002_notifications.sql",
                      "infra/templates/nginx.conf", "internal/notification/worker.go", "tests/a.tsx", "a.test.jsx", "src/__tests__/a.css", "main.py", "a.spec.vue"]:
             self.assertFalse(visible(path), path)
 
@@ -69,12 +69,12 @@ class TestGate(unittest.TestCase):
         validate(RECORD, HEAD, IMAGES.__getitem__)
         for path, value in [
             (["head"], "b"*40), (["privacyReviewed"], False), (["verdict"], "fail"),
-            (["tasks"], []), (["tasks", 0, "verdict"], "fail"), (["tasks", 0, "taps"], True),
+            (["tasks"], []), (["tasks", 0, "view"], "missing"), (["tasks", 0, "verdict"], "fail"), (["tasks", 0, "taps"], True),
             (["rules"], {}), (["rules", "phone", "verdict"], "fail"),
             (["rules", "copy", "evidence"], ""), (["comparison"], ""),
             (["reviewer", "model"], "default_model"), (["designer", "model"], "small"),
             (["coder", "model"], "provider/GPT-6-Astra"), (["reviewer", "thread"], "thr_example1"),
-            (["pictures"], {}), (["pictures", "before390"], "https://invalid"),
+            (["views", "list"], {}), (["views", "list", "before390"], "https://invalid"),
             (["change"], "redesign")
         ]:
             with self.subTest(path=path), self.assertRaises((ValueError, KeyError)):
@@ -102,10 +102,32 @@ class TestGate(unittest.TestCase):
         with self.assertRaises(KeyError):
             validate(unchanged(), HEAD, {}.__getitem__)
 
+    def test_linked_views(self):
+        record = copy.deepcopy(RECORD)
+        record["tasks"].append(dict(record["tasks"][0], task="Save the edited item"))
+        validate(record, HEAD, IMAGES.__getitem__)
+        record["tasks"][1]["view"] = "edit"
+        with self.assertRaises(ValueError):
+            validate(record, HEAD, IMAGES.__getitem__)
+        record["views"]["edit"] = dict(record["views"]["list"])
+        validate(record, HEAD, IMAGES.__getitem__)
+        del record["views"]["edit"]["after390"]
+        with self.assertRaises(ValueError):
+            validate(record, HEAD, IMAGES.__getitem__)
+
+    def test_thread_spelling(self):
+        record = copy.deepcopy(RECORD)
+        uuid = "12345678-90ab-cdef-1234-567890abcdef"
+        record["designer"]["thread"] = uuid
+        validate(record, HEAD, IMAGES.__getitem__)
+        record["coder"]["thread"] = uuid.replace("-", "")
+        with self.assertRaises(ValueError):
+            validate(record, HEAD, IMAGES.__getitem__)
+
     def test_mobile(self):
         for bad in [dict(width=500), dict(height=845), dict(touch=False), dict(mobile=False),
                     dict(deviceScaleFactor=1), dict(scrollWidth=391), dict(clientWidth=500)]:
-            def fetch(slot, oid):
+            def fetch(view, slot, oid):
                 return IMAGES[oid], dict(metrics(slot), **bad) if slot == "after390" else metrics(slot)
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 run_check(RECORD, HEAD, fetch)
@@ -116,9 +138,9 @@ class TestGate(unittest.TestCase):
         pr = {"number": 1, "head": {"sha": HEAD}, "base": {"sha": "b"*40},
               "changed_files": len(files), "body": ""}
 
-        manifest = {slot: metrics(slot) for slot in RECORD["pictures"]}
+        manifest = {"list": {slot: metrics(slot) for slot in RECORD["views"]["list"]}}
         tree = [{"mode": "100644", "type": "blob", "sha": m["blob"],
-                 "path": f"design-{m['source']}-{slot}.png"} for slot, m in manifest.items()]
+                 "path": f"design-list-{m['source']}-{slot}.png"} for slot, m in manifest["list"].items()]
         tree.append(dict(mode="100644", type="blob", sha="f"*40, path="design-metrics.json"))
 
         def get(path):
