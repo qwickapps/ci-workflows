@@ -23,7 +23,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           repository: qwickapps/ci-workflows
-          ref: b5aa65739fb0496165307d6f16a22920f5d1be1a
+          ref: a9c96026249828bcb76aa82cce002b4cb998cce2
           sparse-checkout: scripts/design_gate.py
           sparse-checkout-cone-mode: false
           persist-credentials: false
