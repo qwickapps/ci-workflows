@@ -29,7 +29,7 @@ permissions:
   contents: read
 jobs:
   topology-admission:
-    runs-on: [interserver-x64, julie]
+    runs-on: ubuntu-24.04
     # This public-repo job executes test scripts from pull requests on the
     # fleet's self-hosted julie runner. Keep the canonical guard exact: the
     # repo-wide fork-PR guard test rejects altered expressions.

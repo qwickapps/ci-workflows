@@ -19,7 +19,7 @@ permissions:
 jobs:
   sweep:
     name: "Safe weekly branch sweep"
-    runs-on: [interserver-x64, julie]
+    runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
       # Org-wide operations require the contents-write token sourced from

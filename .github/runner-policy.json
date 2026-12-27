@@ -15,7 +15,7 @@
     "qwickapps/ci-workflows": {
       "visibility": "public",
       "job_classes": {
-        "build": {"allowed": [{"labels": ["interserver-x64", "julie"], "runner_groups": ["Default"], "runner_names": ["julie-x64-ghr1", "julie-x64-ghr2"]}, {"labels": ["self-hosted", "macmini", "macmini-fast"], "runner_groups": ["Default"], "runner_names": ["critical-macmini"]}]},
+        "build": {"allowed": [{"labels": ["ubuntu-24.04"]}, {"labels": ["interserver-x64", "julie"], "runner_groups": ["Default"], "runner_names": ["julie-x64-ghr1", "julie-x64-ghr2"]}, {"labels": ["self-hosted", "macmini", "macmini-fast"], "runner_groups": ["Default"], "runner_names": ["critical-macmini"]}]},
         "test": {"allowed": [{"labels": ["interserver-x64", "julie"], "runner_groups": ["Default"], "runner_names": ["julie-x64-ghr1", "julie-x64-ghr2"]}, {"labels": ["ubuntu-24.04"]}, {"labels": ["self-hosted", "macmini", "macmini-fast"], "runner_groups": ["Default"], "runner_names": ["critical-macmini"]}]},
         "security": {"allowed": [{"labels": ["interserver-x64", "julie"], "runner_groups": ["Default"], "runner_names": ["julie-x64-ghr1", "julie-x64-ghr2"]}]},
         "arm": {"allowed": [{"labels": ["self-hosted", "macmini"], "runner_groups": ["Default"]}]},
