@@ -1,21 +1,6 @@
 #!/usr/bin/env bash
-#
-# Dynamic (execution-based) test for ci-workflows#161: deploy-app.yml's
-# "Resolve CapRover credentials" step (deploy-caprover job) must select the
-# dev vs. main credential case-insensitively -- DNS hostnames are
-# case-insensitive, but the selection glob previously matched
-# `*dev.qwickforge.com*` literally, so a mixed-case host (reaching this step
-# either via a mixed-case `caprover_host_name` job output, or via
-# `caprover_url` passed directly, which bypasses `caprover_host_name`
-# entirely) selected the wrong secret.
-#
-# Same extraction-and-execute approach as
-# deploy-app-stage-host-gate.test.sh: pulls the step's actual `run:` script
-# via a real YAML parse, substitutes `${{ ... }}` references with shell
-# variables (secrets substituted with distinguishable marker strings so the
-# test can assert WHICH credential was selected without needing real
-# secrets), and executes it under bash.
-
+# Exercise the actual deployment steps with synthetic credentials. Retired
+# development hosts must fail before a credential reaches GITHUB_ENV.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -61,7 +46,7 @@ run_resolve_creds() {
            SECRET_GHCR_PULL_TOKEN="dummy-token"
     export GITHUB_ENV="$TMPDIR/gh-env-$$"
     : > "$GITHUB_ENV"
-    bash "$TMPDIR/resolve-creds.sh"
+    bash "$TMPDIR/resolve-creds.sh" || exit $?
     cat "$GITHUB_ENV"
   ) > "$out_file" 2>&1
 }
@@ -84,30 +69,40 @@ assert_selects() {
   fi
 }
 
-echo "== ci-workflows#161: case-insensitive dev/main credential selection =="
+assert_refused() {
+  local out="$TMPDIR/out-$RANDOM"
+  if run_resolve_creds "$out" || [ -s "$TMPDIR/gh-env-$$" ] || ! grep -q "unsupported CapRover host" "$out"; then
+    echo "  FAIL: $1"
+    fail=$((fail + 1))
+  else
+    echo "  PASS: $1"
+    pass=$((pass + 1))
+  fi
+}
 
-# Baseline: lowercase host via caprover_host_name selects DEV correctly
-# (already worked before this fix -- confirms the extraction/harness itself
-# is sound before testing the actual regression case).
 NEEDS_CAPROVER_HOST_NAME="captain.dev.qwickforge.com" \
-  assert_selects "lowercase dev host (baseline, already worked) selects DEV" DEV_SECRET_MARKER
-
-# RED (pre-fix)/GREEN (post-fix): mixed-case host via caprover_host_name.
-NEEDS_CAPROVER_HOST_NAME="Captain.Dev.QwickForge.Com" \
-  assert_selects "mixed-case dev host via caprover_host_name selects DEV, not MAIN" DEV_SECRET_MARKER
-
-# Mixed-case host via the caprover_url override -- a DIFFERENT path that
-# bypasses caprover_host_name entirely (line: `if [ -n caprover_url ]; then
-# CP_URL=caprover_url`), so lowercasing only caprover_host_name would have
-# left this path broken. Confirms CP_URL itself is lowercased right before
-# the glob, regardless of which input produced it.
+  assert_refused "retired dev host"
 IN_CAPROVER_URL="https://Captain.Dev.QwickForge.Com" NEEDS_CAPROVER_HOST_NAME="captain.app.qwickforge.com" \
-  assert_selects "mixed-case dev host via caprover_url override selects DEV, not MAIN" DEV_SECRET_MARKER
-
-# Mixed-case main host stays MAIN (not accidentally swept into DEV by a
-# too-broad fix).
+  assert_refused "mixed-case retired override"
 NEEDS_CAPROVER_HOST_NAME="Captain.App.QwickForge.Com" \
   assert_selects "mixed-case main host still selects MAIN" MAIN_SECRET_MARKER
+
+# Cover every credential step, including scale and stable, and both promotion paths.
+python3 - "$ROOT_DIR" <<'PY'
+import pathlib, sys, yaml
+root = pathlib.Path(sys.argv[1]) / '.github/workflows'
+for name in ('deploy-app', 'promote-to-live', 'promote-to-stable'):
+    jobs = yaml.safe_load((root / (name + '.yml')).read_text())['jobs']
+    steps = [step['run'] for job in jobs.values() for step in job.get('steps', [])
+             if step.get('name', '').startswith('Resolve CapRover credentials')]
+    assert len(steps) == (3 if name == 'deploy-app' else 2), name
+    for step in steps:
+        assert 'secrets.OCI_DEV_CAPROVER' not in step and '.dev.qwickforge.com' not in step, name
+        if name == 'deploy-app':
+            assert 'unsupported CapRover host' in step and 'secrets.OCI_MAIN_CAPROVER_PASSWORD' in step
+        else:
+            assert 'unsupported environment' in step and 'dev)' not in step
+PY
 
 assert() {
   local desc="$1"; shift

@@ -23,7 +23,7 @@ on:
         type: string
         default: ''
       environment:
-        description: 'Target environment for live slot'
+        description: 'Target environment for live slot (uat or prod)'
         required: true
         type: string
       health_path:
@@ -32,7 +32,7 @@ on:
         type: string
         default: '/_health'
       caprover_url:
-        description: 'Optional explicit CapRover URL. Defaults to the OCI_*_CAPROVER_URL secret for the selected environment.'
+        description: 'Optional explicit CapRover URL. Defaults to OCI_MAIN_CAPROVER_URL.'
         required: false
         type: string
         default: ''
@@ -42,6 +42,7 @@ on:
         type: string
         default: ''
     secrets:
+      # Accepted for callers with explicit mappings. Neither value is used.
       OCI_DEV_CAPROVER_URL:
         required: false
       OCI_DEV_CAPROVER_PASSWORD:
@@ -84,14 +85,11 @@ jobs:
           APP="${{ inputs.app_name }}"
 
           case "$ENV" in
-            dev)
-              CAPROVER_URL="${{ inputs.caprover_url || secrets.OCI_DEV_CAPROVER_URL }}"
-              CAPROVER_PASSWORD="${{ secrets.OCI_DEV_CAPROVER_PASSWORD }}"
-              ;;
             prod|uat)
               CAPROVER_URL="${{ inputs.caprover_url || secrets.OCI_MAIN_CAPROVER_URL }}"
               CAPROVER_PASSWORD="${{ secrets.OCI_MAIN_CAPROVER_PASSWORD }}"
               ;;
+            *) echo "ERROR: unsupported environment" >&2; exit 1 ;;
           esac
 
           if [ -z "$CAPROVER_URL" ] || [ -z "$CAPROVER_PASSWORD" ]; then
@@ -147,7 +145,7 @@ jobs:
             *[!a-z0-9-]*|""|-*|*-) echo "ERROR: app_name must be a lowercase slug"; exit 1 ;;
           esac
           case "$ENV" in
-            dev|uat|prod) ;;
+            uat|prod) ;;
             *)
               echo "ERROR: unsupported environment: $ENV"
               exit 1
@@ -184,12 +182,6 @@ jobs:
           APP="${{ inputs.app_name }}"
 
           case "$ENV" in
-            dev)
-              LIVE_APP="${APP}-live"
-              CAPROVER_URL="${{ inputs.caprover_url || secrets.OCI_DEV_CAPROVER_URL }}"
-              CAPROVER_PASSWORD="${{ secrets.OCI_DEV_CAPROVER_PASSWORD }}"
-              LIVE_APP_URL="https://${LIVE_APP}.dev.qwickforge.com"
-              ;;
             prod)
               LIVE_APP="${APP}-live"
               CAPROVER_URL="${{ inputs.caprover_url || secrets.OCI_MAIN_CAPROVER_URL }}"
@@ -202,6 +194,7 @@ jobs:
               CAPROVER_PASSWORD="${{ secrets.OCI_MAIN_CAPROVER_PASSWORD }}"
               LIVE_APP_URL="https://${LIVE_APP}.app.qwickforge.com"
               ;;
+            *) echo "ERROR: unsupported environment" >&2; exit 1 ;;
           esac
           if [ -n "${{ inputs.live_url }}" ]; then
             LIVE_APP_URL="${{ inputs.live_url }}"

@@ -105,7 +105,7 @@ on:
 
       # -- CapRover ----------------------------------------------------------
       caprover_host:
-        description: 'CapRover host fallback (e.g. captain.app.qwickforge.com; captain.dev.qwickforge.com is retired 2026-09-27, do not use)'
+        description: 'CapRover host fallback (e.g. captain.app.qwickforge.com)'
         type: string
         required: true
 
@@ -331,43 +331,8 @@ jobs:
               ;;
           esac
 
-          # ci-workflows#153 check 1: stage/host agreement. `<app>-build`
-          # must deploy to oci-dev; `<app>-uat`/`<app>-live`/`<app>-stable`
-          # must deploy to oci-main. This is a caller-input check, not
-          # derived from STAGE alone: TARGET_APP_URL below is computed
-          # unconditionally from the canonical dev/app.qwickforge.com
-          # pattern for informational (health-check) purposes, but the
-          # actual CapRover deploy target is caprover_url/caprover_host,
-          # both caller-supplied -- nothing upstream of this point validated
-          # those against stage, which is exactly how faabzi-uat-build ended
-          # up on oci-main.
-          #
-          # ci-workflows#187: `stable` used to be exempt from this check
-          # entirely, on the reasoning that stable deployed through a
-          # different, non-CapRover orchestrator (see deploy-stable job's
-          # own header comment for that history), never through
-          # deploy-caprover's caprover_required gate. That reasoning no
-          # longer holds: deploy-stable now deploys through
-          # CapRover using the caller's own caprover_host (mcp#392,
-          # ci-workflows#186), so a caller passing a dev host for a stable
-          # dispatch would send the stable slot to oci-dev with
-          # OCI_DEV_CAPROVER_PASSWORD -- the exact failure mode this check
-          # exists to prevent, just for a different stage. `stable` is now
-          # mapped to the same canonical oci-main host uat/live already use,
-          # instead of being exempted.
-          #
-          # 2026-09-27 (t_7e71b4a8): oci-dev's CapRover was deliberately
-          # scaled to 0 and the host repurposed as gateway-2 (t_e7df7236, a
-          # free HA gateway for oci-gateway). Every dev-stage deploy started
-          # failing at CapRover login with an nginx 404. Decision (prime,
-          # final): do NOT revive oci-dev CapRover -- it would steal 80/443
-          # from gateway-2 -- and do NOT skip the dev/build stage. Repoint it
-          # to the same live oci-main CapRover uat/live/stable already use.
-          # CANONICAL_DEV_HOST is therefore now identical to
-          # CANONICAL_MAIN_HOST; kept as a separate named constant (rather
-          # than collapsing the two) so a future re-split (e.g. to a
-          # dedicated momo CapRover if oci-main capacity requires it) is a
-          # one-line change here, not a re-derivation of this whole check.
+          # Resolve the actual target before choosing credentials. Build slots
+          # are refused above. Stable placement also follows infra#41.
           CANONICAL_DEV_HOST="captain.app.qwickforge.com"
           CANONICAL_MAIN_HOST="captain.app.qwickforge.com"
           normalize_host() {
@@ -428,7 +393,7 @@ jobs:
             if [ "$STAGE_INPUT" = "stable" ] && [ "$POLICY_APP" = "qwickapps-forge" ]; then
               echo "ERROR: infra#41: forge stable must deploy to '$EXPECTED_HOST', not '$RESOLVED_HOST'"
             else
-              echo "ERROR: stage '$STAGE_INPUT' must deploy to '$EXPECTED_HOST' (per the blue-green SOP, ci-workflows#153/#187: build->oci-dev, uat/live/stable->oci-main), but resolved host is '$RESOLVED_HOST'"
+              echo "ERROR: stage '$STAGE_INPUT' must deploy to '$EXPECTED_HOST', but resolved host is '$RESOLVED_HOST'"
             fi
             exit 1
           fi
@@ -462,22 +427,6 @@ jobs:
               NEXT_TAG="${IMAGE_BASE}:release-candidate"
               STABLE_APP_URL="${{ inputs.gateway_stable_url }}"
               RUN_MIGRATIONS_FOR_STAGE="false"
-              # ci-workflows#161: lowercased, matching the RESOLVED_HOST
-              # comparison above (ci-workflows#160) -- DNS hostnames are
-              # case-insensitive, but this value feeds the downstream
-              # dev/main credential-selection glob (deploy-caprover job)
-              # case-sensitively. Without this, a mixed-case caprover_host
-              # (e.g. "Captain.Dev.QwickForge.Com") passes check 1's
-              # comparison fine but then selects OCI_MAIN_CAPROVER_PASSWORD
-              # instead of OCI_DEV_CAPROVER_PASSWORD downstream. Note: unlike
-              # #163's RAW_URL_LOWER fix, this lowercases the ACTUAL value
-              # used as the CapRover connection target on the
-              # no-caprover_url-override path, not just a comparison copy --
-              # acknowledged per #163's review note; believed benign since
-              # DNS/HTTP host matching is itself case-insensitive, but a more
-              # surgical (comparison-only) fix was deliberately not pursued
-              # here to avoid re-touching an already-merged, already-tested
-              # assignment for a cosmetic-only concern.
               CAPROVER_HOST_NAME="$(printf '%s' "${{ inputs.caprover_host }}" | tr '[:upper:]' '[:lower:]')"
               ;;
             uat)
@@ -489,22 +438,6 @@ jobs:
               NEXT_TAG="${IMAGE_BASE}:release"
               STABLE_APP_URL="${{ inputs.gateway_stable_url }}"
               RUN_MIGRATIONS_FOR_STAGE="${{ inputs.run_migrations }}"
-              # ci-workflows#161: lowercased, matching the RESOLVED_HOST
-              # comparison above (ci-workflows#160) -- DNS hostnames are
-              # case-insensitive, but this value feeds the downstream
-              # dev/main credential-selection glob (deploy-caprover job)
-              # case-sensitively. Without this, a mixed-case caprover_host
-              # (e.g. "Captain.Dev.QwickForge.Com") passes check 1's
-              # comparison fine but then selects OCI_MAIN_CAPROVER_PASSWORD
-              # instead of OCI_DEV_CAPROVER_PASSWORD downstream. Note: unlike
-              # #163's RAW_URL_LOWER fix, this lowercases the ACTUAL value
-              # used as the CapRover connection target on the
-              # no-caprover_url-override path, not just a comparison copy --
-              # acknowledged per #163's review note; believed benign since
-              # DNS/HTTP host matching is itself case-insensitive, but a more
-              # surgical (comparison-only) fix was deliberately not pursued
-              # here to avoid re-touching an already-merged, already-tested
-              # assignment for a cosmetic-only concern.
               CAPROVER_HOST_NAME="$(printf '%s' "${{ inputs.caprover_host }}" | tr '[:upper:]' '[:lower:]')"
               ;;
             live)
@@ -516,22 +449,6 @@ jobs:
               NEXT_TAG="${IMAGE_BASE}:stable"
               STABLE_APP_URL="${{ inputs.gateway_stable_url }}"
               RUN_MIGRATIONS_FOR_STAGE="false"
-              # ci-workflows#161: lowercased, matching the RESOLVED_HOST
-              # comparison above (ci-workflows#160) -- DNS hostnames are
-              # case-insensitive, but this value feeds the downstream
-              # dev/main credential-selection glob (deploy-caprover job)
-              # case-sensitively. Without this, a mixed-case caprover_host
-              # (e.g. "Captain.Dev.QwickForge.Com") passes check 1's
-              # comparison fine but then selects OCI_MAIN_CAPROVER_PASSWORD
-              # instead of OCI_DEV_CAPROVER_PASSWORD downstream. Note: unlike
-              # #163's RAW_URL_LOWER fix, this lowercases the ACTUAL value
-              # used as the CapRover connection target on the
-              # no-caprover_url-override path, not just a comparison copy --
-              # acknowledged per #163's review note; believed benign since
-              # DNS/HTTP host matching is itself case-insensitive, but a more
-              # surgical (comparison-only) fix was deliberately not pursued
-              # here to avoid re-touching an already-merged, already-tested
-              # assignment for a cosmetic-only concern.
               CAPROVER_HOST_NAME="$(printf '%s' "${{ inputs.caprover_host }}" | tr '[:upper:]' '[:lower:]')"
               ;;
             stable)
@@ -547,22 +464,6 @@ jobs:
               STABLE_APP_URL="${{ inputs.gateway_stable_url }}"
               RUN_MIGRATIONS_FOR_STAGE="false"
               CAPROVER_REQUIRED="false"
-              # ci-workflows#161: lowercased, matching the RESOLVED_HOST
-              # comparison above (ci-workflows#160) -- DNS hostnames are
-              # case-insensitive, but this value feeds the downstream
-              # dev/main credential-selection glob (deploy-caprover job)
-              # case-sensitively. Without this, a mixed-case caprover_host
-              # (e.g. "Captain.Dev.QwickForge.Com") passes check 1's
-              # comparison fine but then selects OCI_MAIN_CAPROVER_PASSWORD
-              # instead of OCI_DEV_CAPROVER_PASSWORD downstream. Note: unlike
-              # #163's RAW_URL_LOWER fix, this lowercases the ACTUAL value
-              # used as the CapRover connection target on the
-              # no-caprover_url-override path, not just a comparison copy --
-              # acknowledged per #163's review note; believed benign since
-              # DNS/HTTP host matching is itself case-insensitive, but a more
-              # surgical (comparison-only) fix was deliberately not pursued
-              # here to avoid re-touching an already-merged, already-tested
-              # assignment for a cosmetic-only concern.
               CAPROVER_HOST_NAME="$(printf '%s' "${{ inputs.caprover_host }}" | tr '[:upper:]' '[:lower:]')"
               ;;
           esac
@@ -1110,26 +1011,13 @@ jobs:
             *) CP_URL="https://$CP_URL" ;;
           esac
 
-          # Derive password from the CapRover URL (not stage), so callers that
-          # override caprover_host get the correct credential regardless of stage.
-          # dev.qwickforge.com → OCI_DEV; everything else → OCI_MAIN.
-          #
-          # ci-workflows#161: matched case-insensitively. DNS hostnames are
-          # case-insensitive (same principle as ci-workflows#160's
-          # normalize_host lowercasing), but this glob wasn't -- a caller
-          # passing a mixed-case caprover_url directly (bypassing
-          # caprover_host_name entirely, so lowercasing only that output
-          # would have missed this path) selected OCI_MAIN_CAPROVER_PASSWORD
-          # for a host that was actually dev, just spelled with capitals.
+          # Never send the main credential to a retired or unknown endpoint.
           CP_URL_LOWER="$(printf '%s' "$CP_URL" | tr '[:upper:]' '[:lower:]')"
-          case "$CP_URL_LOWER" in
-            *dev.qwickforge.com*)
-              CP_PASS="${{ secrets.OCI_DEV_CAPROVER_PASSWORD }}"
-              ;;
-            *)
-              CP_PASS="${{ secrets.OCI_MAIN_CAPROVER_PASSWORD }}"
-              ;;
-          esac
+          if ! [[ "$CP_URL_LOWER" =~ ^https?://captain\.app\.qwickforge\.com(:[0-9]+)?/?$ ]]; then
+            echo "ERROR: unsupported CapRover host" >&2
+            exit 1
+          fi
+          CP_PASS="${{ secrets.OCI_MAIN_CAPROVER_PASSWORD }}"
 
           if [ -z "$CP_PASS" ] || [ -z "$CP_URL" ]; then
             echo "ERROR: CapRover credentials missing for stage ${STAGE} url ${CP_URL}"
@@ -2144,17 +2032,7 @@ jobs:
 
       - name: Resolve CapRover credentials
         run: |
-          # 2026-09-27 (t_7e71b4a8): this used to hardcode
-          # OCI_DEV_CAPROVER_PASSWORD unconditionally -- harmless while the
-          # build/dev slot only ever lived on oci-dev, but wrong now that the
-          # build/dev stage's host is resolved dynamically (it moved to
-          # oci-main). Select credentials from the ACTUAL resolved host, the
-          # same dev/main glob deploy-caprover and deploy-stable already use,
-          # instead of assuming dev.
           CP_URL="${{ needs.resolve-stage.outputs.caprover_host_name }}"
-          if [ -z "$CP_URL" ]; then
-            CP_URL="${{ secrets.OCI_DEV_CAPROVER_URL }}"
-          fi
           if [ -z "$CP_URL" ]; then
             echo "ERROR: CapRover credentials missing for dev scale operation"
             exit 1
@@ -2163,15 +2041,13 @@ jobs:
             http://*|https://*) ;;
             *) CP_URL="https://$CP_URL" ;;
           esac
+          # Never send the main credential to a retired or unknown endpoint.
           CP_URL_LOWER="$(printf '%s' "$CP_URL" | tr '[:upper:]' '[:lower:]')"
-          case "$CP_URL_LOWER" in
-            *dev.qwickforge.com*)
-              CP_PASS="${{ secrets.OCI_DEV_CAPROVER_PASSWORD }}"
-              ;;
-            *)
-              CP_PASS="${{ secrets.OCI_MAIN_CAPROVER_PASSWORD }}"
-              ;;
-          esac
+          if ! [[ "$CP_URL_LOWER" =~ ^https?://captain\.app\.qwickforge\.com(:[0-9]+)?/?$ ]]; then
+            echo "ERROR: unsupported CapRover host" >&2
+            exit 1
+          fi
+          CP_PASS="${{ secrets.OCI_MAIN_CAPROVER_PASSWORD }}"
           if [ -z "$CP_PASS" ]; then
             echo "ERROR: CapRover credentials missing for dev scale operation"
             exit 1
@@ -2454,17 +2330,13 @@ jobs:
             *) CP_URL="https://$CP_URL" ;;
           esac
 
-          # Same dev/main credential selection deploy-caprover uses (ci-workflows#161:
-          # matched case-insensitively).
+          # Never send the main credential to a retired or unknown endpoint.
           CP_URL_LOWER="$(printf '%s' "$CP_URL" | tr '[:upper:]' '[:lower:]')"
-          case "$CP_URL_LOWER" in
-            *dev.qwickforge.com*)
-              CP_PASS="${{ secrets.OCI_DEV_CAPROVER_PASSWORD }}"
-              ;;
-            *)
-              CP_PASS="${{ secrets.OCI_MAIN_CAPROVER_PASSWORD }}"
-              ;;
-          esac
+          if ! [[ "$CP_URL_LOWER" =~ ^https?://(captain\.app\.qwickforge\.com|macmini-devserver)(:[0-9]+)?/?$ ]]; then
+            echo "ERROR: unsupported CapRover host" >&2
+            exit 1
+          fi
+          CP_PASS="${{ secrets.OCI_MAIN_CAPROVER_PASSWORD }}"
 
           if [ -z "$CP_PASS" ] || [ -z "$CP_URL" ]; then
             echo "ERROR: CapRover credentials missing for stable deploy url ${CP_URL}"

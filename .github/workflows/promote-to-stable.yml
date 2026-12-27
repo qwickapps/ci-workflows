@@ -22,7 +22,7 @@ on:
         type: string
         default: ''
       environment:
-        description: 'Target environment for stable slot'
+        description: 'Target environment for stable slot (uat or prod)'
         required: true
         type: string
       health_path:
@@ -31,7 +31,7 @@ on:
         type: string
         default: '/_health'
       caprover_url:
-        description: 'Optional explicit CapRover URL. Defaults to the OCI_*_CAPROVER_URL secret for the selected environment.'
+        description: 'Optional explicit CapRover URL. Defaults to OCI_MAIN_CAPROVER_URL.'
         required: false
         type: string
         default: ''
@@ -41,6 +41,7 @@ on:
         type: string
         default: ''
     secrets:
+      # Accepted for callers with explicit mappings. Neither value is used.
       OCI_DEV_CAPROVER_URL:
         required: false
       OCI_DEV_CAPROVER_PASSWORD:
@@ -104,11 +105,6 @@ jobs:
           esac
 
           case "$ENV" in
-            dev)
-              CAPROVER_URL="${{ inputs.caprover_url || secrets.OCI_DEV_CAPROVER_URL }}"
-              CAPROVER_PASSWORD="${{ secrets.OCI_DEV_CAPROVER_PASSWORD }}"
-              DRIFT_APP="${APP}-stable"
-              ;;
             prod)
               CAPROVER_URL="${{ inputs.caprover_url || secrets.OCI_MAIN_CAPROVER_URL }}"
               CAPROVER_PASSWORD="${{ secrets.OCI_MAIN_CAPROVER_PASSWORD }}"
@@ -119,6 +115,7 @@ jobs:
               CAPROVER_PASSWORD="${{ secrets.OCI_MAIN_CAPROVER_PASSWORD }}"
               DRIFT_APP="${APP}-uat-stable"
               ;;
+            *) echo "ERROR: unsupported environment" >&2; exit 1 ;;
           esac
 
           # infra#41 policy check runs before any credential use or write.
@@ -200,7 +197,7 @@ jobs:
             *[!a-z0-9-]*|""|-*|*-) echo "ERROR: app_name must be a lowercase slug"; exit 1 ;;
           esac
           case "$ENV" in
-            dev|uat|prod) ;;
+            uat|prod) ;;
             *)
               echo "ERROR: unsupported environment: $ENV"
               exit 1
@@ -253,13 +250,6 @@ jobs:
           APP="${{ inputs.app_name }}"
 
           case "$ENV" in
-            dev)
-              LIVE_APP="${APP}-live"
-              STABLE_APP="${APP}-stable"
-              CAPROVER_URL="${{ inputs.caprover_url || secrets.OCI_DEV_CAPROVER_URL }}"
-              CAPROVER_PASSWORD="${{ secrets.OCI_DEV_CAPROVER_PASSWORD }}"
-              STABLE_APP_URL="https://${STABLE_APP}.dev.qwickforge.com"
-              ;;
             prod)
               LIVE_APP="${APP}-live"
               STABLE_APP="${APP}-stable"
@@ -274,6 +264,7 @@ jobs:
               CAPROVER_PASSWORD="${{ secrets.OCI_MAIN_CAPROVER_PASSWORD }}"
               STABLE_APP_URL="https://${STABLE_APP}.app.qwickforge.com"
               ;;
+            *) echo "ERROR: unsupported environment" >&2; exit 1 ;;
           esac
 
           # Mirror the policy check before GHCR retagging or stable-slot work.
