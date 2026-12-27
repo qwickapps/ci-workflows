@@ -32,7 +32,7 @@ def visible(path, extra=()):
     ):
         return False
     if path.endswith(".md") and re.search(
-        r"^(?:docs/)?(?:internal|engineering|adrs?|rfcs?|dev-notes)/", path
+        r"^docs/(?:engineering|adrs?|rfcs?|dev-notes)/", path
     ):
         return False
     if re.search(r"\.(tsx|jsx|s?css|sass|less|html?|vue|svelte|mjml|hbs|handlebars|mustache|ejs|twig|"
@@ -40,8 +40,7 @@ def visible(path, extra=()):
                  r"webp|gif|avif|ico|woff2?|ttf|otf|ttc|eot)$", path):
         return True
     if re.search(r"\.[cm]?[jt]s$", path):
-        # Plain script components can render without JSX. Exempt server-only code.
-        return not re.search(r"(^|/)(api|backend|db|migrations|infra|server|workers?)/|(^|[/.])(server|worker)\.[jt]s$", path)
+        return True
     return bool(re.search(r"\.(json|xml|ya?ml|txt|po|arb|strings|ftl|properties)$", path) and
                 re.search(r"(^|[/_.-])(e?mails?|messages?|notifications?|templates?|theme|tokens?|"
                           r"i18n|locales?|translations?|strings|copy|content|styles?)([/_.-]|$)", path))
@@ -109,7 +108,7 @@ def validate(record, head, fetch):
     views = record["views"]
     require(isinstance(views, dict) and set(views) == {task["view"] for task in tasks},
             "Every task must name a supplied view and every view must be used")
-    seen_views = set()
+    seen_pixels = set()
     changed = False
     for view, pictures in views.items():
         require(re.fullmatch("[a-z][a-z0-9_]{0,63}", view), "Invalid view name")
@@ -125,8 +124,8 @@ def validate(record, head, fetch):
                 digests.append(picture(raw, width, metrics))
             changed |= digests[0] != digests[1]
             quartet.extend(digests)
-        require(tuple(quartet) not in seen_views, "Use one shared view for identical picture sets")
-        seen_views.add(tuple(quartet))
+        require(seen_pixels.isdisjoint(quartet), "Use one shared view for repeated images")
+        seen_pixels.update(quartet)
     require(changed == (record["change"] != "unchanged"), "Image comparison contradicts review")
 
 

@@ -54,14 +54,14 @@ class TestGate(unittest.TestCase):
     def test_paths(self):
         self.assertTrue(visible("feature.xyz", ["*.xyz"]))
         for path in ["app/test/page.tsx", "src/app/products/specs/page.tsx", "components/spec/Table.tsx",
-                     "src/content/en.json", "font.ttf", "font.otf", "copy/en.json", "src/internal/components/Sidebar.ts", "content/guides/architecture-overview.md", "theme.ts", "tailwind.config.js", "design-tokens.json", "styles/colors.ts", "i18n/en.json",
+                     "src/content/en.json", "font.ttf", "font.otf", "copy/en.json", "src/internal/components/Sidebar.ts", "internal/notes.md", "internal/worker.ts", "src/workers/task.ts", "api/messages/route.ts", "content/guides/architecture-overview.md", "theme.ts", "tailwind.config.js", "design-tokens.json", "styles/colors.ts", "i18n/en.json",
                      "locales/en/common.json", "copy.ts", "strings.xml", "guide.md", "ui.js", "admin/fields.ts",
                      "a.dart", "a.swift", "a.kt", "a.php", "a.cshtml", "a.templ", "a.tmpl", "a.svg", "a.png",
                      "a.tsx", "a.JSX", "p.css", "i.html", "c.vue", "c.svelte", "email/body.txt",
                      "src/messages.ts", "templates/welcome.tmpl", "src/welcome-email.ts"]:
             self.assertTrue(visible(path), path)
         for path in [".github/pull_request_template.md", ".github/ISSUE_TEMPLATE/bug.yml",
-                     "internal/worker.ts", "src/workers/task.ts", "docs/engineering/process.md", "internal/notes.md", "lib/email_validator.py", "api/messages/route.ts", "db/migrations/002_notifications.sql",
+                     "docs/engineering/process.md", "lib/email_validator.py", "db/migrations/002_notifications.sql",
                      "infra/templates/nginx.conf", "internal/notification/worker.go", "tests/a.tsx", "a.test.jsx", "src/__tests__/a.css", "main.py", "a.spec.vue"]:
             self.assertFalse(visible(path), path)
 
@@ -113,7 +113,14 @@ class TestGate(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "shared view"):
             validate(record, HEAD, IMAGES.__getitem__)
         record["views"]["edit"]["after390"] = "5"*40
-        validate(record, HEAD, {**IMAGES, "5"*40: png(390, "blue")}.__getitem__)
+        with self.assertRaisesRegex(ValueError, "shared view"):
+            validate(record, HEAD, {**IMAGES, "5"*40: png(390, "blue")}.__getitem__)
+        second = {"5"*40: png(390, "blue"), "6"*40: png(390, "red"),
+                  "7"*40: png(1280, "blue"), "8"*40: png(1280, "red")}
+        record["views"]["edit"] = dict(zip(record["views"]["list"], second))
+        validate(record, HEAD, {**IMAGES, **second}.__getitem__)
+        with self.assertRaisesRegex(ValueError, "shared view"):
+            validate(record, HEAD, {**IMAGES, **second, "7"*40: IMAGES["4"*40]}.__getitem__)
         del record["views"]["edit"]["after390"]
         with self.assertRaises(ValueError):
             validate(record, HEAD, IMAGES.__getitem__)
