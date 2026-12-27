@@ -103,12 +103,6 @@ on:
         type: string
         required: true
 
-      gateway_health_path:
-        description: 'Health path to force on the gateway. Empty keeps what the gateway has (health_path only for a new one).'
-        type: string
-        required: false
-        default: ''
-
       # -- CapRover ----------------------------------------------------------
       caprover_host:
         description: 'CapRover host fallback (e.g. captain.app.qwickforge.com)'
@@ -276,8 +270,6 @@ jobs:
           sparse-checkout-cone-mode: false
       - name: Resolve canonical stage contract
         id: meta
-        env:
-          GATEWAY_HEALTH_PATH: ${{ inputs.gateway_health_path }}
         run: |
           set -euo pipefail
 
@@ -335,17 +327,6 @@ jobs:
             /*) ;;
             *)
               echo "ERROR: health_path must start with /"
-              exit 1
-              ;;
-          esac
-          case "${GATEWAY_HEALTH_PATH:-}" in
-            *[[:space:]]*|*\"*|*\'*)
-              echo "ERROR: gateway_health_path must not contain quotes or whitespace"
-              exit 1
-              ;;
-            ""|/*) ;;
-            *)
-              echo "ERROR: gateway_health_path must start with /"
               exit 1
               ;;
           esac
@@ -1824,7 +1805,6 @@ jobs:
       - name: Route qwickway to ordered live/stable for live stage
         if: needs.resolve-stage.outputs.stage == 'live' && inputs.route_gateway == true
         env:
-          GATEWAY_HEALTH_PATH: ${{ inputs.gateway_health_path }}
           DEFAULT_HEALTH_PATH: ${{ inputs.health_path }}
         run: |
           set -euo pipefail
@@ -1871,17 +1851,12 @@ jobs:
             STABLE_ARGS+=(--stable-app-url "$STABLE_URL")
           fi
 
-          HEALTH_ARGS=(--default-health-check-path "$DEFAULT_HEALTH_PATH")
-          if [ -n "$GATEWAY_HEALTH_PATH" ]; then
-            HEALTH_ARGS+=(--health-check-path "$GATEWAY_HEALTH_PATH")
-          fi
-
           .ci-workflows/scripts/setup-qwickway-route.sh \
             --gateway-app-name "${{ needs.resolve-stage.outputs.gateway_app_name }}" \
             --target-app-url "$TARGET_URL" \
             --route-caprover-url "$GW_URL" \
             --route-caprover-password "$GW_PASS" \
-            "${HEALTH_ARGS[@]}" \
+            --default-health-check-path "$DEFAULT_HEALTH_PATH" \
             --github-token "$GHCR_PULL" \
             --github-owner "${{ env.OWNER }}" \
             --registry-user "$REGISTRY_USER" \
