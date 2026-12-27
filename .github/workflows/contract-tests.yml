@@ -38,7 +38,7 @@ permissions:
 jobs:
   contract:
     name: deploy.yml contract tests
-    runs-on: [interserver-x64, julie]
+    runs-on: ubuntu-24.04
     # ci-workflows#184: this repo is public and this job runs on the
     # fleet's self-hosted julie runner. Without this guard, a
     # pull_request from a fork would execute its own workflow-file
