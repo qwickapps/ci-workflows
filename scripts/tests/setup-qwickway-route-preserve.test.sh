@@ -75,5 +75,13 @@ echo "case: gateway with no health path yet"
 run new 1 1 '[]' --default-health-check-path /api/health
 check "default health path used" "$(val HEALTH_CHECK_PATH /api/health)"
 
+echo "case: first-time gateway, nothing deployed yet"
+STATE="$WORK/first"; mkdir -p "$STATE"; export STATE
+printf '{"status":100,"data":{"appDefinitions":[{"appName":"gw","instanceCount":1,"deployedVersion":0,"versions":[],"envVars":[]}]}}' > "$STATE/appdef.json"
+PATH="$WORK/bin:$PATH" bash "$SCRIPT" --gateway-app-name gw --target-app-url https://new.example \
+  --route-caprover-url https://cap.example --route-caprover-password p --github-token g > "$STATE/log" 2>&1 \
+  || { echo "  FAIL: script exit"; tail -20 "$STATE/log"; fail=1; }
+if [ -f "$STATE/image_deploys" ]; then echo "  PASS: image deployed"; else echo "  FAIL: image deployed"; fail=1; fi
+
 [ "$fail" = 0 ] && echo "all preserve tests passed"
 exit "$fail"

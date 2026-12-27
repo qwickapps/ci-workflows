@@ -276,6 +276,8 @@ jobs:
           sparse-checkout-cone-mode: false
       - name: Resolve canonical stage contract
         id: meta
+        env:
+          GATEWAY_HEALTH_PATH: ${{ inputs.gateway_health_path }}
         run: |
           set -euo pipefail
 
@@ -333,6 +335,17 @@ jobs:
             /*) ;;
             *)
               echo "ERROR: health_path must start with /"
+              exit 1
+              ;;
+          esac
+          case "${GATEWAY_HEALTH_PATH:-}" in
+            *[[:space:]]*|*\"*|*\'*)
+              echo "ERROR: gateway_health_path must not contain quotes or whitespace"
+              exit 1
+              ;;
+            ""|/*) ;;
+            *)
+              echo "ERROR: gateway_health_path must start with /"
               exit 1
               ;;
           esac
@@ -1810,6 +1823,9 @@ jobs:
 
       - name: Route qwickway to ordered live/stable for live stage
         if: needs.resolve-stage.outputs.stage == 'live' && inputs.route_gateway == true
+        env:
+          GATEWAY_HEALTH_PATH: ${{ inputs.gateway_health_path }}
+          DEFAULT_HEALTH_PATH: ${{ inputs.health_path }}
         run: |
           set -euo pipefail
           GW_URL="${{ secrets.OCI_GATEWAY_CAPROVER_URL }}"
@@ -1855,9 +1871,9 @@ jobs:
             STABLE_ARGS+=(--stable-app-url "$STABLE_URL")
           fi
 
-          HEALTH_ARGS=(--default-health-check-path "${{ inputs.health_path }}")
-          if [ -n "${{ inputs.gateway_health_path }}" ]; then
-            HEALTH_ARGS+=(--health-check-path "${{ inputs.gateway_health_path }}")
+          HEALTH_ARGS=(--default-health-check-path "$DEFAULT_HEALTH_PATH")
+          if [ -n "$GATEWAY_HEALTH_PATH" ]; then
+            HEALTH_ARGS+=(--health-check-path "$GATEWAY_HEALTH_PATH")
           fi
 
           .ci-workflows/scripts/setup-qwickway-route.sh \

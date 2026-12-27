@@ -319,7 +319,8 @@ Required inputs:
 | `dockerfile_path` | Dockerfile path in the caller repository. |
 | `package_json_path` | `package.json` path used to derive the image version tag. |
 | `container_port` | Container port exposed through CapRover. |
-| `health_path` | Health endpoint. Must start with `/`. |
+| `health_path` | Health endpoint. Must start with `/`. On the gateway it only seeds a new one; an existing gateway keeps its path. |
+| `gateway_health_path` | Optional. Forces the gateway's health path. Empty or starting with `/`; no quotes or whitespace. |
 | `caprover_host` | Hostname fallback when `caprover_url` and OCI URL secrets are absent. |
 | `public_url` | Public URL for the target environment. |
 
