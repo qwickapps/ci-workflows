@@ -315,7 +315,7 @@ Required inputs:
 | Input | Description |
 |---|---|
 | `app_name` | Lowercase product/app slug used for CapRover slot names. |
-| `environment` | `dev`, `uat`, or `prod`. |
+| `environment` | Logical environment for deployment configuration. Promotions accept only `uat` or `prod`. |
 | `dockerfile_path` | Dockerfile path in the caller repository. |
 | `package_json_path` | `package.json` path used to derive the image version tag. |
 | `container_port` | Container port exposed through CapRover. |
@@ -343,7 +343,6 @@ Required inherited secrets:
 
 | Secret | Used for |
 |---|---|
-| `OCI_DEV_CAPROVER_URL`, `OCI_DEV_CAPROVER_PASSWORD` | Dev CapRover deploys. |
 | `OCI_MAIN_CAPROVER_URL`, `OCI_MAIN_CAPROVER_PASSWORD` | UAT and prod CapRover deploys. |
 | `OCI_GATEWAY_CAPROVER_URL`, `OCI_GATEWAY_CAPROVER_PASSWORD` | QwickWay route updates. |
 
@@ -373,7 +372,7 @@ reach.
 
 ### Manual Promotion
 
-Repository-local operator workflows can wrap the central promotion jobs:
+Both promotion workflows reject `dev` before CapRover login. Legacy dev secret mappings are accepted but ignored. A repository-local workflow can call the shared live promotion job.
 
 ```yaml
 jobs:

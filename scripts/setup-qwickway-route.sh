@@ -15,7 +15,6 @@ source "$SCRIPT_DIR/lib/ghcr-token-select.sh"
 # Architecture:
 #   route.qwickforge.com  - QwickWay gateway apps (public-facing)
 #   app.qwickforge.com    - Prod/UAT apps (OCI_MAIN)
-#   dev.qwickforge.com    - Dev apps (OCI_DEV)
 #
 # The gateway uses external URLs for TARGET_APP because the servers are on
 # separate Docker swarms and cannot communicate via internal hostnames.
