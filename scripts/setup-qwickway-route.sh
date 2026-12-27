@@ -28,6 +28,7 @@ source "$SCRIPT_DIR/lib/ghcr-token-select.sh"
 #     --github-token <token> \
 #     [--domain <custom-domain>] \
 #     [--health-check-path <path>] \
+#     [--default-health-check-path <path>] \
 #     [--stable-app-url <url>] \
 #     [--github-owner <owner>] \
 #     [--ts-authkey <key>] \
@@ -196,7 +197,9 @@ TARGET_APP_URL=""
 ROUTE_CAPROVER_URL=""
 ROUTE_CAPROVER_PASSWORD=""
 DOMAIN=""
-HEALTH_CHECK_PATH="/health"
+# Empty = keep what the gateway already has. The default applies only when it has none.
+HEALTH_CHECK_PATH=""
+DEFAULT_HEALTH_CHECK_PATH="/health"
 STABLE_APP_URL=""
 GITHUB_TOKEN=""
 GITHUB_OWNER="qwickapps"
@@ -237,6 +240,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --health-check-path)
       HEALTH_CHECK_PATH="$2"
+      shift 2
+      ;;
+    --default-health-check-path)
+      DEFAULT_HEALTH_CHECK_PATH="$2"
       shift 2
       ;;
     --stable-app-url)
@@ -298,7 +305,7 @@ echo "Gateway App: $GATEWAY_APP_NAME"
 echo "Target URL:  $TARGET_APP_URL"
 echo "Route CapRover: $ROUTE_CAPROVER_URL"
 echo "Image: $QWICKWAY_IMAGE"
-echo "Health Check Path: $HEALTH_CHECK_PATH"
+echo "Health Check Path: ${HEALTH_CHECK_PATH:-<keep existing, else $DEFAULT_HEALTH_CHECK_PATH>}"
 if [ -n "$STABLE_APP_URL" ]; then
   echo "Stable fallback URL: $STABLE_APP_URL"
 fi
@@ -580,7 +587,11 @@ echo "Checking if QwickWay is already deployed..."
 DEPLOYED_VERSION=$(echo "$CURRENT_DEF" | jq -r '.deployedVersion // 0')
 INSTANCE_COUNT_CURRENT=$(echo "$CURRENT_DEF" | jq -r '.instanceCount // 0')
 
-if [ "$DEPLOYED_VERSION" -gt 0 ] && [ "$INSTANCE_COUNT_CURRENT" -gt 0 ]; then
+# Whatever image is already recorded (often a pinned digest) must survive: never
+# replace it with :latest, even when the app is scaled to 0.
+CURRENT_IMAGE=$(echo "$CURRENT_DEF" | jq -r '. as $d | [.versions[]? | select(.version == ($d.deployedVersion // 0)) | .deployedImageName // empty][0] // empty')
+
+if [ "$DEPLOYED_VERSION" -gt 0 ] || [ -n "$CURRENT_IMAGE" ]; then
   echo "  QwickWay already deployed (version $DEPLOYED_VERSION, instances: $INSTANCE_COUNT_CURRENT)"
   echo "  Skipping redeploy"
 else
@@ -685,6 +696,10 @@ echo "Configuring gateway app definition atomically..."
 # (Fixes qwickapps/ci-workflows#22 and qwickapps/ci-workflows#131; resolution
 # logic extracted to scripts/lib/resolve-ts-env-vars.sh and covered by
 # scripts/tests/resolve-ts-env-vars.test.sh — qwickapps/ci-workflows#133.)
+EXISTING_ENV=$(echo "$CURRENT_DEF_UPDATED" | jq -c '.envVars // []')
+EXISTING_HEALTH_PATH=$(echo "$EXISTING_ENV" | jq -r '[.[] | select(.key == "HEALTH_CHECK_PATH") | .value][0] // ""')
+HEALTH_CHECK_PATH="${HEALTH_CHECK_PATH:-${EXISTING_HEALTH_PATH:-$DEFAULT_HEALTH_CHECK_PATH}}"
+
 ENV_VARS=$(jq -n \
   --arg targetApp "$TARGET_APP_URL" \
   --arg healthPath "$HEALTH_CHECK_PATH" \
@@ -700,6 +715,10 @@ if [ -n "$STABLE_APP_URL" ]; then
 fi
 
 ENV_VARS=$(resolve_ts_env_vars "$CURRENT_DEF_UPDATED" "$ENV_VARS" "$TS_AUTHKEY" "$TS_HOSTNAME" "$TS_TAGS" "$TS_API_KEY" "$TS_EPHEMERAL_AUTHKEY")
+# Every other key already on the gateway (retry, timeout, maintenance settings,
+# STABLE_APP, ...) is kept: this script only overrides the keys it sets above.
+ENV_VARS=$(jq -n --argjson old "$EXISTING_ENV" --argjson new "$ENV_VARS" \
+  '($new | map(.key)) as $set | ($old | map(select(.key as $k | $set | index($k) | not))) + $new')
 EFFECTIVE_TS_HOSTNAME=$(echo "$ENV_VARS" | jq -r '.[] | select(.key == "TS_HOSTNAME") | .value // ""' | head -1)
 EFFECTIVE_TS_API_KEY=$(echo "$ENV_VARS" | jq -r '.[] | select(.key == "TS_API_KEY") | .value // ""' | head -1)
 
@@ -721,6 +740,10 @@ MERGED_NORMALIZED=$(echo "$MERGED" | jq -S '.envVars = ((.envVars // []) | sort_
 if [ "$CURRENT_NORMALIZED" = "$MERGED_NORMALIZED" ]; then
   echo "  App definition already matches desired state; skipping restart-inducing update"
 else
+  # An update re-applies the image CapRover has recorded. A pin made only on the Docker service is lost.
+  if [ -n "$CURRENT_IMAGE" ] && [[ "$CURRENT_IMAGE" != *@sha256:* ]]; then
+    echo "::warning::gateway $GATEWAY_APP_NAME: CapRover records $CURRENT_IMAGE, not a digest. This update re-pulls that tag."
+  fi
   tailscale_reap_hostname_family "$EFFECTIVE_TS_API_KEY" "${EFFECTIVE_TS_HOSTNAME:-$GATEWAY_APP_NAME}" "${TS_TAILNET:-${TAILSCALE_TAILNET:--}}"
 
   UPDATE_RESPONSE=$(caprover_api_call "Update app definition (env + SSL + websocket)" \

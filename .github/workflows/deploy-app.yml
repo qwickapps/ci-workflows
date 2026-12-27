@@ -103,6 +103,12 @@ on:
         type: string
         required: true
 
+      gateway_health_path:
+        description: 'Health path to force on the gateway. Empty keeps what the gateway has (health_path only for a new one).'
+        type: string
+        required: false
+        default: ''
+
       # -- CapRover ----------------------------------------------------------
       caprover_host:
         description: 'CapRover host fallback (e.g. captain.app.qwickforge.com)'
@@ -1849,12 +1855,17 @@ jobs:
             STABLE_ARGS+=(--stable-app-url "$STABLE_URL")
           fi
 
+          HEALTH_ARGS=(--default-health-check-path "${{ inputs.health_path }}")
+          if [ -n "${{ inputs.gateway_health_path }}" ]; then
+            HEALTH_ARGS+=(--health-check-path "${{ inputs.gateway_health_path }}")
+          fi
+
           .ci-workflows/scripts/setup-qwickway-route.sh \
             --gateway-app-name "${{ needs.resolve-stage.outputs.gateway_app_name }}" \
             --target-app-url "$TARGET_URL" \
             --route-caprover-url "$GW_URL" \
             --route-caprover-password "$GW_PASS" \
-            --health-check-path "${{ inputs.health_path }}" \
+            "${HEALTH_ARGS[@]}" \
             --github-token "$GHCR_PULL" \
             --github-owner "${{ env.OWNER }}" \
             --registry-user "$REGISTRY_USER" \
