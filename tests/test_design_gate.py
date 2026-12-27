@@ -4,11 +4,11 @@ import json
 import unittest
 
 from PIL import Image, ImageDraw
-from scripts.design_gate import RULES, check, validate, visible
+from scripts.design_gate import RULES, check, validate as run_check, visible
 
 
 def png(width, color="white", ink=True):
-    image = Image.new("RGB", (width, 600), color)
+    image = Image.new("RGB", (780, 1688) if width == 390 else (width, 600), color)
     if ink:
         ImageDraw.Draw(image).rectangle((20, 30, 300, 90), fill="black")
     data = io.BytesIO()
@@ -19,10 +19,10 @@ def png(width, color="white", ink=True):
 HEAD = "a" * 40
 PASS = {"verdict": "pass", "evidence": "One action is visible on the list."}
 RECORD = {
-    "head": HEAD, "privacyReviewed": True, "change": "changed",
+    "head": HEAD, "evidenceCommit": "c"*40, "privacyReviewed": True, "change": "changed",
     "designer": {"thread": "thr_example1", "model": "gpt-6-astra"},
     "coder": {"thread": "thr_example2", "model": "example-code"},
-    "reviewer": {"thread": "thr_example3", "model": "claude-opus-5-5"},
+    "reviewer": {"head": HEAD, "change": "changed", "thread": "thr_example3", "model": "claude-opus-5-5"},
     "verdict": "pass", "comparison": "The edit form now opens separately.",
     "tasks": [dict(PASS, task="Edit one item from a phone", taps=2)],
     "rules": {key: PASS.copy() for key in RULES},
@@ -34,12 +34,35 @@ IMAGES = {oid: png(int(slot.removeprefix("before").removeprefix("after")),
           for slot, oid in RECORD["pictures"].items()}
 
 
+def metrics(slot):
+    phone = slot.endswith("390")
+    w = 390 if phone else 1280
+    return dict(width=w, height=844 if phone else 600, deviceScaleFactor=2 if phone else 1,
+                touch=phone, mobile=phone, scrollWidth=w, clientWidth=w,
+                source=HEAD if slot.startswith("after") else "b"*40, blob=RECORD["pictures"][slot])
+
+
+def validate(record, head, fetch):
+    run_check(record, head, lambda slot, oid: (fetch(oid), metrics(slot)))
+
+
+def unchanged():
+    return dict(RECORD, change="unchanged", reviewer=dict(RECORD["reviewer"], change="unchanged"))
+
+
 class TestGate(unittest.TestCase):
     def test_paths(self):
-        for path in ["a.tsx", "a.JSX", "p.css", "i.html", "c.vue", "c.svelte", "email/body.txt",
+        self.assertTrue(visible("feature.xyz", ["*.xyz"]))
+        for path in ["app/test/page.tsx", "src/app/products/specs/page.tsx", "components/spec/Table.tsx",
+                     "theme.ts", "tailwind.config.js", "design-tokens.json", "styles/colors.ts", "i18n/en.json",
+                     "locales/en/common.json", "copy.ts", "strings.xml", "guide.md", "ui.js", "admin/fields.ts",
+                     "a.dart", "a.swift", "a.kt", "a.php", "a.cshtml", "a.templ", "a.tmpl", "a.svg", "a.png",
+                     "a.tsx", "a.JSX", "p.css", "i.html", "c.vue", "c.svelte", "email/body.txt",
                      "src/messages.ts", "templates/welcome.tmpl", "src/welcome-email.ts"]:
             self.assertTrue(visible(path), path)
-        for path in ["tests/a.tsx", "a.test.jsx", "src/__tests__/a.css", "main.py", "a.spec.vue"]:
+        for path in [".github/pull_request_template.md", ".github/ISSUE_TEMPLATE/bug.yml",
+                     "lib/email_validator.py", "api/messages/route.ts", "db/migrations/002_notifications.sql",
+                     "infra/templates/nginx.conf", "internal/notification/worker.go", "tests/a.tsx", "a.test.jsx", "src/__tests__/a.css", "main.py", "a.spec.vue"]:
             self.assertFalse(visible(path), path)
 
     def test_review(self):
@@ -66,13 +89,26 @@ class TestGate(unittest.TestCase):
         for change in ["changed", "unchanged"]:
             for bad in [b"", b"bad", png(390, ink=False), png(1280), IMAGES["1"*40][:100]]:
                 with self.subTest(change=change), self.assertRaises((ValueError, OSError, SyntaxError)):
-                    validate(dict(RECORD, change=change), HEAD, {**IMAGES, "2"*40: bad}.__getitem__)
+                    validate(unchanged() if change == "unchanged" else RECORD, HEAD, {**IMAGES, "2"*40: bad}.__getitem__)
         same = {**IMAGES, "2"*40: IMAGES["1"*40]}
+        validate(RECORD, HEAD, same.__getitem__)  # desktop-only change
+        validate(RECORD, HEAD, {**IMAGES, "4"*40: IMAGES["3"*40]}.__getitem__)
+        with self.assertRaises(ValueError):
+            validate(unchanged(), HEAD, same.__getitem__)
+        same["4"*40] = IMAGES["3"*40]
         with self.assertRaises(ValueError):
             validate(RECORD, HEAD, same.__getitem__)
-        validate(dict(RECORD, change="unchanged"), HEAD, same.__getitem__)
+        validate(unchanged(), HEAD, same.__getitem__)
         with self.assertRaises(KeyError):
-            validate(dict(RECORD, change="unchanged"), HEAD, {}.__getitem__)
+            validate(unchanged(), HEAD, {}.__getitem__)
+
+    def test_mobile(self):
+        for bad in [dict(width=500), dict(height=845), dict(touch=False), dict(mobile=False),
+                    dict(deviceScaleFactor=1), dict(scrollWidth=391), dict(clientWidth=500)]:
+            def fetch(slot, oid):
+                return IMAGES[oid], dict(metrics(slot), **bad) if slot == "after390" else metrics(slot)
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                run_check(RECORD, HEAD, fetch)
 
     def test_api(self):
         import base64
@@ -80,7 +116,18 @@ class TestGate(unittest.TestCase):
         pr = {"number": 1, "head": {"sha": HEAD}, "base": {"sha": "b"*40},
               "changed_files": len(files), "body": ""}
 
+        manifest = {slot: metrics(slot) for slot in RECORD["pictures"]}
+        tree = [{"mode": "100644", "type": "blob", "sha": m["blob"],
+                 "path": f"design-{m['source']}-{slot}.png"} for slot, m in manifest.items()]
+        tree.append(dict(mode="100644", type="blob", sha="f"*40, path="design-metrics.json"))
+
         def get(path):
+            if path == "git/commits/" + RECORD["evidenceCommit"]:
+                return dict(sha=RECORD["evidenceCommit"], parents=[{"sha": HEAD}], tree={"sha": "tree"})
+            if path == "git/trees/tree":
+                return dict(truncated=False, tree=tree)
+            if path == "git/blobs/" + "f"*40:
+                return dict(sha="f"*40, encoding="base64", content=base64.b64encode(json.dumps(manifest).encode()))
             if path.startswith("git/blobs/"):
                 oid = path.split("/")[-1]
                 return dict(sha=oid, encoding="base64", content=base64.b64encode(IMAGES[oid]))
@@ -94,6 +141,18 @@ class TestGate(unittest.TestCase):
             check(pr, get)
         pr["body"] = "```design-gate\r\n" + json.dumps(RECORD) + "\r\n```"
         check(pr, get)
+        original = pr["body"]
+        pr["body"] = "<!--\n" + original + "\n-->"
+        with self.assertRaises(ValueError):
+            check(pr, get)
+        pr["body"] = original.replace(HEAD, "d"*40)
+        pr["head"]["sha"] = "d"*40
+        with self.assertRaisesRegex(ValueError, "directly descend"):
+            check(pr, get)
+        pr["body"], pr["head"]["sha"] = original, HEAD
+        tree[0]["path"] = "other.png"
+        with self.assertRaisesRegex(ValueError, "evidence path"):
+            check(pr, get)
         pr["body"] += "\n" + pr["body"]
         with self.assertRaises(ValueError):
             check(pr, get)

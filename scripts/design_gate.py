@@ -1,6 +1,7 @@
 """Check a PR's visual review without checking out or executing caller code."""
 import base64
 import hashlib
+from fnmatch import fnmatchcase
 import io
 import json
 import os
@@ -22,19 +23,41 @@ def require(ok, message):
         raise ValueError(message)
 
 
-def visible(path):
+def visible(path, extra=()):
     path = path.lower()
-    if re.search(r"(^|/)(__tests__|tests?|specs?|__mocks__|e2e)/|[.](spec|test)[.]", path):
+    if any(fnmatchcase(path, pattern.lower()) for pattern in extra):
+        return True
+    if path.startswith(".github/") or re.search(
+        r"^(?:tests?|e2e)/|(?:^|/)__tests__/|[.](?:spec|test)[.][^/]+$", path
+    ):
         return False
-    return bool(re.search(
-        r"\.(tsx|jsx|s?css|sass|less|html?|vue|svelte|mjml|hbs|handlebars|mustache|ejs|twig|liquid|jinja2?|pug|erb|astro|mdx)$"
-        r"|(^|[/_.-])(e?mails?|messages?|notifications?|templates?)([/_.-]|$)", path))
+    if re.search(r"\.(tsx|jsx|s?css|sass|less|html?|vue|svelte|mjml|hbs|handlebars|mustache|ejs|twig|"
+                 r"liquid|jinja2?|pug|erb|astro|mdx?|dart|swift|kt|php|cshtml|templ|tmpl|svg|png|jpe?g|"
+                 r"webp|gif|avif|ico|woff2?)$", path):
+        return True
+    if re.search(r"\.[cm]?[jt]s$", path):
+        # Plain script components can render without JSX. Exempt server-only code.
+        return not re.search(r"(^|/)(api|backend|db|migrations|infra|server)/|(^|/)server\.[jt]s$", path)
+    return bool(re.search(r"\.(json|xml|ya?ml|txt|po|arb|strings|ftl|properties)$", path) and
+                re.search(r"(^|[/_.-])(e?mails?|messages?|notifications?|templates?|theme|tokens?|"
+                          r"i18n|locales?|translations?|strings|copy|styles?)([/_.-]|$)", path))
 
 
-def picture(raw, width):
+def picture(raw, width, metrics):
+    phone = width == 390
+    scale = 2 if phone else 1
+    height = metrics["height"]
+    require(metrics["width"] == width and metrics["deviceScaleFactor"] == scale and
+            type(height) is int and 200 <= height <= 4000 and
+            type(metrics["scrollWidth"]) is int and type(metrics["clientWidth"]) is int and
+            0 < metrics["scrollWidth"] <= metrics["clientWidth"] == width,
+            "Invalid viewport or horizontal overflow")
+    if phone:
+        require(height == 844 and metrics["touch"] is True and metrics["mobile"] is True,
+                "Use phone emulation with touch at 390 x 844, scale 2")
     require(len(raw) <= 8_000_000, "PNG too large")
     with Image.open(io.BytesIO(raw), formats=["PNG"]) as image:
-        require(image.width == width and 200 <= image.height <= 8000 and not image.is_animated,
+        require(image.size == (width * scale, height * scale) and not image.is_animated,
                 "Wrong screenshot dimensions or animated PNG")
         image.verify()
     with Image.open(io.BytesIO(raw), formats=["PNG"]) as image:
@@ -60,6 +83,8 @@ def validate(record, head, fetch):
     require(record["change"] in ("changed", "unchanged", "new", "redesign"), "Unknown change type")
     if record["change"] in ("new", "redesign"):
         require(text(record["ownerApproval"]), "Missing owner approval reference")
+    require(record["reviewer"]["head"] == head and record["reviewer"]["change"] == record["change"],
+            "Reviewer must attest to the change type at this head")
     roles = [record[key] for key in ("designer", "coder", "reviewer")]
     models = [r["model"].strip().lower().split("/")[-1].removesuffix("[1m]") for r in roles]
     threads = [r["thread"].strip().lower() for r in roles]
@@ -78,17 +103,47 @@ def validate(record, head, fetch):
     for rule in record["rules"].values():
         require(rule["verdict"] == "pass" and text(rule["evidence"]), "Incomplete or failed rule")
     require(set(record["pictures"]) == SLOTS, "Supply all four screenshots")
+    changed = False
     for width in (390, 1280):
         digests = []
         for phase in ("before", "after"):
-            oid = record["pictures"][phase + str(width)]
+            slot = phase + str(width)
+            oid = record["pictures"][slot]
             require(isinstance(oid, str) and re.fullmatch("[a-f0-9]{40}", oid), "Invalid image blob ID")
-            digests.append(picture(fetch(oid), width))
-        if record["change"] != "unchanged":
-            require(digests[0] != digests[1], "Identical captures for a claimed visual change")
+            raw, metrics = fetch(slot, oid)
+            digests.append(picture(raw, width, metrics))
+        changed |= digests[0] != digests[1]
+    require(changed == (record["change"] != "unchanged"), "Image comparison contradicts review")
 
 
-def check(pr, get):
+def evidence(record, head, base, get):
+    commit = record["evidenceCommit"]
+    require(isinstance(commit, str) and re.fullmatch("[a-f0-9]{40}", commit), "Invalid evidence commit")
+    proof = get("git/commits/" + commit)
+    require(proof["sha"] == commit and [p["sha"] for p in proof["parents"]] == [head],
+            "Evidence must directly descend from the current head")
+    tree = get("git/trees/" + proof["tree"]["sha"])
+    require(not tree["truncated"], "Incomplete evidence tree")
+    paths = {f["path"]: f["sha"] for f in tree["tree"] if f["mode"] == "100644" and f["type"] == "blob"}
+
+    def read(oid):
+        blob = get("git/blobs/" + oid)
+        require(blob["sha"] == oid and blob["encoding"] == "base64", "Invalid blob")
+        return base64.b64decode(blob["content"])
+
+    metrics = json.loads(read(paths["design-metrics.json"]))
+
+    def fetch(slot, oid):
+        source = base if slot.startswith("before") else head
+        require(paths.get(f"design-{source}-{slot}.png") == oid, "Missing or mismatched evidence path")
+        capture = metrics[slot]
+        require(capture["source"] == source and capture["blob"] == oid, "Capture provenance mismatch")
+        return read(oid), capture
+
+    validate(record, head, fetch)
+
+
+def check(pr, get, extra=()):
     number = int(pr["number"])
     path = f"pulls/{number}"
     live = get(path)
@@ -100,17 +155,13 @@ def check(pr, get):
     for page in range(1, (count + 99) // 100 + 1):
         files.extend(get(f"{path}/files?per_page=100&page={page}"))
     require(len({f["filename"] for f in files}) == count == len(files), "Incomplete file list")
-    if any(visible(f[key]) for f in files for key in ("filename", "previous_filename") if key in f):
+    if any(visible(f[key], extra) for f in files for key in ("filename", "previous_filename") if key in f):
+        body = re.sub(r"<!--.*?(?:-->|$)", "", live["body"] or "", flags=re.S)
         matches = re.findall(r"^\x60{3}design-gate\r?\n(.*?)^\x60{3}[ \t]*\r?$",
-                             live["body"] or "", re.M | re.S)
+                             body, re.M | re.S)
         require(len(matches) == 1, "Include one design-gate JSON block in the PR body")
 
-        def fetch(oid):
-            blob = get("git/blobs/" + oid)
-            require(blob["sha"] == oid and blob["encoding"] == "base64", "Invalid blob")
-            return base64.b64decode(blob["content"])
-
-        validate(json.loads(matches[0]), head, fetch)
+        evidence(json.loads(matches[0]), head, live["base"]["sha"], get)
     final = get(path)
     require(all(final[k] == live[k] for k in ("body", "changed_files")) and
             final["head"]["sha"] == head and final["base"]["sha"] == live["base"]["sha"],
@@ -127,7 +178,7 @@ def api(path):
 if __name__ == "__main__":
     try:
         with open(os.environ["GITHUB_EVENT_PATH"]) as event:
-            check(json.load(event)["pull_request"], api)
+            check(json.load(event)["pull_request"], api, os.getenv("EXTRA_PATHS", "").splitlines())
     except Exception as error:
         # Never echo API, reviewer or image contents in a workflow log.
         print(str(error) if type(error) is ValueError else "Invalid evidence or API failure. See design-gate docs.")
