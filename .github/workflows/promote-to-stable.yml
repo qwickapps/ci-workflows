@@ -140,9 +140,11 @@ jobs:
           fi
           echo "::add-mask::$TOKEN"
 
-          echo "DRIFT_CAPROVER_URL=${CAPROVER_URL}"   >> "$GITHUB_ENV"
-          echo "DRIFT_CAPROVER_TOKEN=${TOKEN}"         >> "$GITHUB_ENV"
-          echo "DRIFT_APP_NAME=${DRIFT_APP}"           >> "$GITHUB_ENV"
+          {
+            echo "DRIFT_CAPROVER_URL=${CAPROVER_URL}"
+            echo "DRIFT_CAPROVER_TOKEN=${TOKEN}"
+            echo "DRIFT_APP_NAME=${DRIFT_APP}"
+          } >> "$GITHUB_ENV"
 
       - name: Run runtime drift check
         run: |
@@ -235,12 +237,14 @@ jobs:
               ;;
           esac
 
-          echo "image_ref=${IMAGE_REF}"           >> "$GITHUB_ENV"
-          echo "APP_NAME=${APP}"                  >> "$GITHUB_ENV"
-          echo "BASE_IMAGE_NAME=${BASE_IMAGE_NAME}" >> "$GITHUB_ENV"
-          echo "VERSION_TAG=${VERSION_TAG}"       >> "$GITHUB_ENV"
-          echo "STABLE_TAG=${STABLE_TAG}"         >> "$GITHUB_ENV"
-          echo "HEALTH_PATH=${HEALTH_PATH}"       >> "$GITHUB_ENV"
+          {
+            echo "image_ref=${IMAGE_REF}"
+            echo "APP_NAME=${APP}"
+            echo "BASE_IMAGE_NAME=${BASE_IMAGE_NAME}"
+            echo "VERSION_TAG=${VERSION_TAG}"
+            echo "STABLE_TAG=${STABLE_TAG}"
+            echo "HEALTH_PATH=${HEALTH_PATH}"
+          } >> "$GITHUB_ENV"
           echo "Stable tag will be: ${STABLE_TAG}"
 
       - name: Resolve CapRover credentials and slot names
@@ -282,13 +286,15 @@ jobs:
           echo "::add-mask::${{ secrets.GHCR_PUSH_TOKEN }}"
           echo "::add-mask::${{ secrets.GHCR_PULL_TOKEN }}"
 
-          echo "LIVE_APP=${LIVE_APP}"                   >> "$GITHUB_ENV"
-          echo "STABLE_APP=${STABLE_APP}"               >> "$GITHUB_ENV"
-          echo "CAPROVER_URL=${CAPROVER_URL}"           >> "$GITHUB_ENV"
-          echo "CAPROVER_PASSWORD=${CAPROVER_PASSWORD}" >> "$GITHUB_ENV"
-          echo "STABLE_APP_URL=${STABLE_APP_URL}"       >> "$GITHUB_ENV"
-          echo "GHCR_PUSH_TOKEN=${{ secrets.GHCR_PUSH_TOKEN }}" >> "$GITHUB_ENV"
-          echo "GHCR_PULL_TOKEN=${{ secrets.GHCR_PULL_TOKEN }}" >> "$GITHUB_ENV"
+          {
+            echo "LIVE_APP=${LIVE_APP}"
+            echo "STABLE_APP=${STABLE_APP}"
+            echo "CAPROVER_URL=${CAPROVER_URL}"
+            echo "CAPROVER_PASSWORD=${CAPROVER_PASSWORD}"
+            echo "STABLE_APP_URL=${STABLE_APP_URL}"
+            echo "GHCR_PUSH_TOKEN=${{ secrets.GHCR_PUSH_TOKEN }}"
+            echo "GHCR_PULL_TOKEN=${{ secrets.GHCR_PULL_TOKEN }}"
+          } >> "$GITHUB_ENV"
 
       - name: Tag image as stable in GHCR
         # ci-workflows#200: `docker pull`/`docker tag`/`docker push` resolves
@@ -315,9 +321,11 @@ jobs:
             -t "${STABLE_IMAGE_LATEST}" "${image_ref}"
           echo "Pushed: ${STABLE_IMAGE_LATEST}"
 
-          echo "STABLE_IMAGE_VERSIONED=${STABLE_IMAGE_VERSIONED}" >> "$GITHUB_ENV"
-          echo "STABLE_IMAGE_LATEST=${STABLE_IMAGE_LATEST}" >> "$GITHUB_ENV"
-          echo "TMPDIR_DOCKER=${TMPDIR_DOCKER}" >> "$GITHUB_ENV"
+          {
+            echo "STABLE_IMAGE_VERSIONED=${STABLE_IMAGE_VERSIONED}"
+            echo "STABLE_IMAGE_LATEST=${STABLE_IMAGE_LATEST}"
+            echo "TMPDIR_DOCKER=${TMPDIR_DOCKER}"
+          } >> "$GITHUB_ENV"
 
       - name: Verify stable tags did not lose platforms during promotion
         # ci-workflows#200 acceptance criteria: fail when a promoted tag
