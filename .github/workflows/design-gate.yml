@@ -8,11 +8,12 @@ permissions:
   pull-requests: read
 
 jobs:
-  validate:
-    name: design-gate
-    runs-on: ${{ fromJSON(github.event.repository.private && '["interserver-x64","julie"]' || '["ubuntu-24.04"]') }}
+  validate-public:
+    name: ${{ github.event.repository.private && 'unused-public' || 'design-gate' }}
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
-    steps:
+    steps: &review
       # Only the trusted validator runs here. Never check out the caller's tree.
       - uses: actions/checkout@v5
         with:
@@ -35,3 +36,10 @@ jobs:
           python -I -m venv "$work/env"
           env -u GITHUB_TOKEN "$work/env/bin/python" -I -m pip install --only-binary=:all: --no-cache-dir Pillow==12.2.0
           "$work/env/bin/python" -I scripts/design_gate.py
+
+  validate-private:
+    name: ${{ github.event.repository.private && 'design-gate' || 'unused-private' }}
+    if: github.event.repository.private == true
+    runs-on: [interserver-x64, julie]
+    timeout-minutes: 5
+    steps: *review
