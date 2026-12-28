@@ -1804,6 +1804,8 @@ jobs:
 
       - name: Route qwickway to ordered live/stable for live stage
         if: needs.resolve-stage.outputs.stage == 'live' && inputs.route_gateway == true
+        env:
+          DEFAULT_HEALTH_PATH: ${{ inputs.health_path }}
         run: |
           set -euo pipefail
           GW_URL="${{ secrets.OCI_GATEWAY_CAPROVER_URL }}"
@@ -1854,7 +1856,7 @@ jobs:
             --target-app-url "$TARGET_URL" \
             --route-caprover-url "$GW_URL" \
             --route-caprover-password "$GW_PASS" \
-            --health-check-path "${{ inputs.health_path }}" \
+            --default-health-check-path "$DEFAULT_HEALTH_PATH" \
             --github-token "$GHCR_PULL" \
             --github-owner "${{ env.OWNER }}" \
             --registry-user "$REGISTRY_USER" \

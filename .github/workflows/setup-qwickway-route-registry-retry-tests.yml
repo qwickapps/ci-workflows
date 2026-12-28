@@ -25,6 +25,7 @@ on:
       - 'scripts/setup-qwickway-route.sh'
       - 'scripts/lib/ghcr-token-select.sh'
       - 'scripts/tests/setup-qwickway-route-registry-retry.test.sh'
+      - 'scripts/tests/setup-qwickway-route-preserve.test.sh'
       - '.github/workflows/setup-qwickway-route-registry-retry-tests.yml'
   push:
     branches: [main, dev]
@@ -32,6 +33,7 @@ on:
       - 'scripts/setup-qwickway-route.sh'
       - 'scripts/lib/ghcr-token-select.sh'
       - 'scripts/tests/setup-qwickway-route-registry-retry.test.sh'
+      - 'scripts/tests/setup-qwickway-route-preserve.test.sh'
 
 permissions:
   contents: read
@@ -53,3 +55,6 @@ jobs:
 
       - name: Run setup-qwickway-route.sh registry retry contract test
         run: bash scripts/tests/setup-qwickway-route-registry-retry.test.sh
+
+      - name: Run setup-qwickway-route.sh preserve-settings test
+        run: bash scripts/tests/setup-qwickway-route-preserve.test.sh
